@@ -232,8 +232,7 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
     content: `:root { --sat: 59px !important; --sab: 34px !important; --sal: 0px !important; --sar: 0px !important; }`,
   });
 
-  // Switch to Light Mode
-  await page.getByTestId('btn-theme-toggle').click();
+  // Light Mode is now the DEFAULT on launch!
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
   // Start local 5-player game & flip 2 cards each so carousel shows 4 readable boards in Light Mode!

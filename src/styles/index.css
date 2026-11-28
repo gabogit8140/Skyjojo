@@ -42,6 +42,14 @@ body,
     radial-gradient(circle at 50% 0%, #152b42 0%, #0a1626 55%, #050a12 100%);
 }
 
+/* Extra top clearance on iPhone Portrait so Dynamic Island NEVER clips the header */
+@media (max-width: 520px) and (orientation: portrait) {
+  .safe-viewport {
+    padding-top: calc(var(--sat) + 14px);
+    padding-bottom: calc(var(--sab) + 4px);
+  }
+}
+
 /* Tactile physical playing card sheen & press physics */
 .premium-card {
   box-shadow:

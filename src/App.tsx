@@ -18,7 +18,9 @@ function SkyjojoShell() {
         <HomeScreen
           initialInvite={initialInvite}
           savedMatch={state.savedMatch}
-          onCreateOnline={(hostName) => void actions.createOnlineRoom(hostName)}
+          onCreateOnline={(hostName, rules) =>
+            void actions.createOnlineRoom(hostName, undefined, undefined, rules)
+          }
           onJoinOnline={(guestName, code, pass) =>
             void actions.joinOnlineRoom(guestName, code, pass)
           }

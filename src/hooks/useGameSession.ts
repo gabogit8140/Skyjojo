@@ -218,7 +218,12 @@ export function useGameSession() {
   }, []);
 
   const createOnlineRoom = useCallback(
-    async (hostName: string, customCode?: string, customPass?: string) => {
+    async (
+      hostName: string,
+      customCode?: string,
+      customPass?: string,
+      initialRules: RuleConfig = DEFAULT_RULES,
+    ) => {
       disconnect();
       const code = (customCode?.trim().toUpperCase() || generateRoomCode());
       const pass = (customPass?.trim() || generatePassphrase());
@@ -235,7 +240,7 @@ export function useGameSession() {
 
       const initial = createLobbyGameState(
         [{ id: hostId, name: hostName, isHost: true }],
-        DEFAULT_RULES,
+        initialRules,
       );
       canonicalRef.current = initial;
       setView(sanitizeStateForPlayer(initial, hostId));

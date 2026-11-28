@@ -5,14 +5,14 @@ export type ThemeMode = 'dark' | 'light';
 const STORAGE_KEY = 'skyjojo-theme';
 
 function detectInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === 'dark' || saved === 'light') return saved;
   } catch {
     // Ignore storage errors
   }
-  return 'dark';
+  return 'light';
 }
 
 interface ThemeContextValue {

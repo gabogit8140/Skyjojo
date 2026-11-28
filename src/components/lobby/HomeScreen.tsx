@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Lock, Play, RotateCcw, ShieldCheck, Trash2, Users, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Bot, Lock, Play, RotateCcw, ShieldCheck, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
   DisplayNameSchema,
@@ -18,7 +18,7 @@ import { RulesModal } from '../game/RulesModal';
 interface HomeScreenProps {
   initialInvite: InvitePayload | null;
   savedMatch: SavedMatch | null;
-  onCreateOnline: (hostName: string) => void;
+  onCreateOnline: (hostName: string, rules: RuleConfig) => void;
   onJoinOnline: (guestName: string, roomCode: string, passphrase: string) => void;
   onStartLocal: (playerNames: string[], rules: RuleConfig) => void;
   onStartSoloBots: (playerName: string, botCount: number, rules: RuleConfig) => void;
@@ -59,7 +59,10 @@ export function HomeScreen({
       return;
     }
     setFormError(null);
-    onCreateOnline(parsed.data);
+    const rules: RuleConfig = localBlitz
+      ? { ...BLITZ_RULES, specialCards: localSpecialCards }
+      : { ...DEFAULT_RULES, specialCards: localSpecialCards };
+    onCreateOnline(parsed.data, rules);
   };
 
   const handleJoin = (e: React.FormEvent) => {
@@ -212,7 +215,7 @@ export function HomeScreen({
 
           <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 sm:p-5 shadow-2xl">
             {tab === 'create' && (
-              <form onSubmit={handleCreate} className="space-y-3.5">
+              <form onSubmit={handleCreate} className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-300 mb-1.5">
                     {t.home.displayName}
@@ -228,7 +231,37 @@ export function HomeScreen({
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
                   />
                 </div>
-                <p className="text-xs text-slate-400 leading-relaxed">{t.home.hostDesc}</p>
+
+                {/* Classic vs Magic Cards explicit 2-button selector */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setLocalSpecialCards(false)}
+                    data-testid="btn-deck-classic-online"
+                    className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                      !localSpecialCards
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                        : 'text-slate-300 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    {lang === 'fr' ? 'Mode Classique' : 'Classic Mode'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLocalSpecialCards(true)}
+                    data-testid="btn-deck-magic-online"
+                    className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                      localSpecialCards
+                        ? 'bg-violet-500 text-white shadow-sm'
+                        : 'text-slate-300 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {lang === 'fr' ? 'Cartes Magiques' : 'Magic Cards'}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-400 leading-relaxed">{t.home.hostDesc}</p>
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
                 <button
                   type="submit"
@@ -406,6 +439,34 @@ export function HomeScreen({
                   </>
                 )}
                 <div className="grid grid-cols-1 gap-1.5">
+                  {/* Classic vs Magic Cards explicit 2-button selector */}
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setLocalSpecialCards(false)}
+                      data-testid="btn-deck-classic-local"
+                      className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        !localSpecialCards
+                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      {lang === 'fr' ? 'Mode Classique' : 'Classic Mode'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLocalSpecialCards(true)}
+                      data-testid="btn-deck-magic-local"
+                      className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        localSpecialCards
+                          ? 'bg-violet-500 text-white shadow-sm'
+                          : 'text-slate-300 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {lang === 'fr' ? 'Cartes Magiques' : 'Magic Cards'}
+                    </button>
+                  </div>
                   <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 cursor-pointer min-h-[44px]">
                     <span className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400 fill-current" />
@@ -419,17 +480,6 @@ export function HomeScreen({
                       onChange={(e) => setLocalBlitz(e.target.checked)}
                       data-testid="toggle-local-blitz"
                       className="w-5 h-5 accent-amber-400"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer min-h-[44px]">
-                    <span className="text-xs font-semibold text-slate-200">
-                      {t.home.specialCardsToggle}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={localSpecialCards}
-                      onChange={(e) => setLocalSpecialCards(e.target.checked)}
-                      className="w-5 h-5 accent-emerald-500"
                     />
                   </label>
                 </div>
