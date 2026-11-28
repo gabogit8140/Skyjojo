@@ -116,7 +116,7 @@ export function OpponentStrip({
                   ? 'bg-amber-500/20 border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
                   : isInspected
                     ? 'bg-indigo-500/20 border-indigo-400/80'
-                    : 'bg-slate-900/75 backdrop-blur-md border-white/12 opacity-85 hover:opacity-100 hover:border-emerald-400/50'
+                    : 'bg-slate-900/80 backdrop-blur-md border-[#d4be8d]/50 opacity-95 hover:opacity-100 hover:border-[#e6d2a2] shadow-md'
               }`}
             >
               {/* Compact 1-line opponent header: active badge + name + table/total */}

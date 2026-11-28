@@ -98,13 +98,13 @@ export function CardView({
         disabled={onClick ? disabled : undefined}
         data-testid={testId}
         aria-label="Face-down card"
-        className={`${SIZE_CLASSES[size]} ${baseInteractive} ${ringClass} premium-card-back relative flex items-center justify-center border border-slate-500/45 overflow-hidden`}
+        className={`${SIZE_CLASSES[size]} ${baseInteractive} ${ringClass} premium-card-back relative flex items-center justify-center border-[3px] border-white/95 overflow-hidden`}
       >
-        <div className="absolute inset-1.5 rounded-[10px] border border-white/12 pointer-events-none" />
+        <div className="absolute inset-1.5 rounded-[9px] border border-[#e2cca0]/45 pointer-events-none" />
         {size !== 'xs' && (
           <div className="relative flex items-center justify-center">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg rotate-45 bg-gradient-to-br from-emerald-400/25 via-cyan-400/15 to-indigo-400/25 border border-emerald-200/25 shadow-inner" />
-            <div className="absolute w-3 h-3 rounded-sm rotate-45 bg-amber-300/35 border border-amber-200/40" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg rotate-45 bg-gradient-to-br from-[#e2cca0]/25 via-emerald-300/10 to-[#e2cca0]/25 border border-[#e2cca0]/55 shadow-inner" />
+            <div className="absolute w-3 h-3 rounded-sm rotate-45 bg-[#e2cca0]/60 border border-white/50" />
           </div>
         )}
       </Comp>
@@ -124,7 +124,7 @@ export function CardView({
       disabled={onClick ? disabled : undefined}
       data-testid={testId}
       aria-label={isAction ? `${actionLabel} (${card.value})` : `Card ${card.value}`}
-      className={`${SIZE_CLASSES[size]} ${baseInteractive} ${ringClass} premium-card relative flex flex-col items-center justify-center border bg-gradient-to-br ${colorClasses} font-black tracking-tight overflow-hidden ${
+      className={`${SIZE_CLASSES[size]} ${baseInteractive} ${ringClass} premium-card relative flex flex-col items-center justify-center border-[3px] border-white/95 bg-gradient-to-br ${colorClasses} font-black tracking-tight overflow-hidden ${
         isPeeked ? 'ring-2 ring-cyan-300 ring-dashed opacity-95' : ''
       }`}
     >

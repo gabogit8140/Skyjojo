@@ -31,7 +31,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.content = theme === 'light' ? '#eef4f8' : '#060e18';
+      metaTheme.content = theme === 'light' ? '#f5f2ea' : '#06241a';
     }
   }, [theme]);
 

@@ -263,22 +263,31 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
 
   await page.getByTestId('btn-open-settings').click();
   await expect(page.getByTestId('settings-modal')).toBeVisible();
+  await page.waitForTimeout(260);
   await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_light_audit_settings.png` });
   await page.getByTestId('btn-close-settings').click();
 
-  // 2. MacBook Air in Light Mode
+  // 2. MacBook Air in Light Mode (Riviera Sunlit Casino)
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addStyleTag({
     content: `:root { --sat: 0px !important; --sab: 0px !important; --sal: 0px !important; --sar: 0px !important; }`,
   });
   await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_v7_light_macbook_air.png` });
 
-  // Open Settings wheel modal and toggle back to Dark Mode
+  // Open Settings wheel modal and toggle to Dark Mode (Monte Carlo Emerald Velvet)
   await page.getByTestId('btn-open-settings').click();
   await expect(page.getByTestId('settings-modal')).toBeVisible();
   await page.getByTestId('btn-theme-toggle').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByTestId('btn-close-settings').click();
+  await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_v12_dark_macbook_air.png` });
+
+  // Capture Monte Carlo Dark on iPhone 16 Pro Max as well
+  await page.setViewportSize({ width: 430, height: 932 });
+  await page.addStyleTag({
+    content: `:root { --sat: 59px !important; --sab: 34px !important; --sal: 0px !important; --sar: 0px !important; }`,
+  });
+  await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_v12_dark_iphone_promax.png` });
 
   // 3. Verify Auto-Save & Resume Later across page reload!
   await page.reload();
