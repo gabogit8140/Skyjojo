@@ -174,47 +174,72 @@ html[data-theme="light"] .premium-card-back {
 /* Frosted porcelain panels & readable high-contrast typography in Light Mode */
 html[data-theme="light"] header,
 html[data-theme="light"] footer {
-  background-color: rgba(255, 255, 255, 0.72);
-  border-color: rgba(148, 163, 184, 0.35);
+  background-color: rgba(255, 255, 255, 0.86);
+  border-color: rgba(148, 163, 184, 0.4);
   backdrop-filter: blur(16px);
 }
 
+/* Modal backdrops stay translucent dark scrims in Light Mode; modal cards are crisp solid white */
+html[data-theme="light"] [role="dialog"] {
+  background-color: rgba(15, 23, 42, 0.5) !important;
+}
+html[data-theme="light"] [role="dialog"] > div {
+  background-color: #ffffff !important;
+  border-color: rgba(148, 163, 184, 0.5) !important;
+  color: #0f172a;
+}
+html[data-theme="light"] [data-testid="btn-send-chat"]:disabled {
+  background-color: #e2e8f0 !important;
+  color: #64748b !important;
+}
+
+/* Modal cards, panels & drawers become crisp bright porcelain */
 html[data-theme="light"] .bg-slate-900,
+html[data-theme="light"] .bg-slate-900\/95,
 html[data-theme="light"] .bg-slate-900\/90,
 html[data-theme="light"] .bg-slate-900\/85,
 html[data-theme="light"] .bg-slate-900\/80,
 html[data-theme="light"] .bg-slate-900\/75,
-html[data-theme="light"] .bg-slate-900\/70,
+html[data-theme="light"] .bg-slate-900\/70 {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+  color: #0f172a;
+}
+
 html[data-theme="light"] .bg-slate-950,
 html[data-theme="light"] .bg-slate-950\/95,
 html[data-theme="light"] .bg-slate-950\/85,
 html[data-theme="light"] .bg-slate-950\/80,
-html[data-theme="light"] .bg-slate-950\/70 {
-  background-color: rgba(255, 255, 255, 0.88) !important;
-  border-color: rgba(148, 163, 184, 0.4) !important;
+html[data-theme="light"] .bg-slate-950\/70,
+html[data-theme="light"] .bg-slate-950\/60,
+html[data-theme="light"] .bg-slate-950\/40,
+html[data-theme="light"] .bg-slate-950\/35 {
+  background-color: #f1f5f9 !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
   color: #0f172a;
 }
 
 html[data-theme="light"] .bg-slate-800,
-html[data-theme="light"] .bg-slate-800\/80 {
+html[data-theme="light"] .bg-slate-800\/90,
+html[data-theme="light"] .bg-slate-800\/80,
+html[data-theme="light"] .bg-white\/8 {
   background-color: #e2e8f0 !important;
-  color: #0f172a;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+  color: #0f172a !important;
 }
 
+html[data-theme="light"] input[type="text"] {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html[data-theme="light"] input[type="text"]::placeholder {
+  color: #64748b !important;
+}
+
+/* High-contrast typography in Light Mode */
 html[data-theme="light"] .text-white {
   color: #0f172a;
-}
-/* Keep crisp white text inside vibrant colored playing cards, card backs & primary buttons */
-html[data-theme="light"] .premium-card,
-html[data-theme="light"] .premium-card .text-white,
-html[data-theme="light"] .premium-card-back,
-html[data-theme="light"] .premium-card-back span,
-html[data-theme="light"] [data-testid^="opponent-grid-"] .text-white,
-html[data-theme="light"] .bg-indigo-700,
-html[data-theme="light"] .bg-sky-500,
-html[data-theme="light"] .bg-emerald-500,
-html[data-theme="light"] .bg-rose-600 {
-  color: #ffffff;
 }
 
 html[data-theme="light"] .text-slate-100,
@@ -227,37 +252,85 @@ html[data-theme="light"] .text-slate-400 {
   color: #475569;
 }
 
+html[data-theme="light"] .text-emerald-200,
 html[data-theme="light"] .text-emerald-300,
-html[data-theme="light"] .text-emerald-200 {
+html[data-theme="light"] .text-emerald-400 {
   color: #047857;
 }
 
+html[data-theme="light"] .text-amber-100\/95,
+html[data-theme="light"] .text-amber-200,
 html[data-theme="light"] .text-amber-300,
-html[data-theme="light"] .text-amber-100\/95 {
+html[data-theme="light"] .text-amber-400 {
   color: #b45309;
 }
 
+html[data-theme="light"] .text-indigo-200,
+html[data-theme="light"] .text-indigo-300 {
+  color: #4338ca;
+}
+
+html[data-theme="light"] .text-teal-200,
+html[data-theme="light"] .text-teal-300 {
+  color: #0f766e;
+}
+
+html[data-theme="light"] .text-cyan-200,
+html[data-theme="light"] .text-cyan-300 {
+  color: #0e7490;
+}
+
+html[data-theme="light"] .text-violet-300 {
+  color: #6d28d9;
+}
+
 html[data-theme="light"] .text-rose-200,
-html[data-theme="light"] .text-rose-300 {
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400 {
   color: #be123c;
+}
+
+/* Preserve crisp white text on solid vibrant buttons, badges, and playing cards */
+html[data-theme="light"] .premium-card,
+html[data-theme="light"] .premium-card .text-white,
+html[data-theme="light"] .premium-card-back,
+html[data-theme="light"] .premium-card-back span,
+html[data-theme="light"] [data-testid^="opponent-grid-"] .text-white,
+html[data-theme="light"] .bg-indigo-500,
+html[data-theme="light"] .bg-indigo-700,
+html[data-theme="light"] .bg-violet-500,
+html[data-theme="light"] .bg-violet-600,
+html[data-theme="light"] .bg-sky-500,
+html[data-theme="light"] .bg-sky-600,
+html[data-theme="light"] .bg-emerald-600,
+html[data-theme="light"] .bg-teal-600,
+html[data-theme="light"] .bg-cyan-600,
+html[data-theme="light"] .bg-rose-500,
+html[data-theme="light"] .bg-rose-600,
+html[data-theme="light"] .from-indigo-500 {
+  color: #ffffff !important;
+}
+
+/* Preserve dark slate text on bright emerald/amber pill buttons */
+html[data-theme="light"] .bg-emerald-500.text-slate-950,
+html[data-theme="light"] .bg-amber-400.text-slate-950,
+html[data-theme="light"] .bg-amber-500.text-slate-950 {
+  color: #0f172a !important;
 }
 
 html[data-theme="light"] .border-slate-800,
 html[data-theme="light"] .border-slate-700,
 html[data-theme="light"] .border-slate-700\/80,
 html[data-theme="light"] .border-slate-700\/70,
+html[data-theme="light"] .border-white\/10,
 html[data-theme="light"] .border-white\/12,
 html[data-theme="light"] .border-white\/15 {
   border-color: rgba(148, 163, 184, 0.45);
 }
 
-html[data-theme="light"] [data-testid="opponent-zoom-modal"] {
-  background-color: rgba(15, 23, 42, 0.45);
-}
-
 html[data-theme="light"] [data-testid="opponent-zoom-modal"] > div {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.97) 100%) !important;
-  border-color: rgba(148, 163, 184, 0.45) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.98) 100%) !important;
+  border-color: rgba(148, 163, 184, 0.5) !important;
 }
 
 /* iPhone Landscape full-bleed split tabletop (zero dead vertical space) */

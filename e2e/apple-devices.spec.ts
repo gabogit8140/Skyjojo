@@ -232,8 +232,9 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
     content: `:root { --sat: 59px !important; --sab: 34px !important; --sal: 0px !important; --sar: 0px !important; }`,
   });
 
-  // Light Mode is now the DEFAULT on launch!
+  // Light Mode is now the DEFAULT on launch! Capture Home Screen in Light Mode
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_light_audit_home.png` });
 
   // Start local 5-player game & flip 2 cards each so carousel shows 4 readable boards in Light Mode!
   await page.getByTestId('tab-local').click();
@@ -251,6 +252,19 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
   }
   await page.getByTestId('btn-draw-deck').click();
   await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_v7_light_iphone_promax.png` });
+
+  // Audit Chat Drawer & Settings Modal in Light Mode
+  await page.getByTestId('btn-open-chat').click();
+  await expect(page.getByTestId('chat-drawer')).toBeVisible();
+  await page.getByTestId('input-chat-message').fill('Light mode readability check!');
+  await page.getByTestId('btn-send-chat').click();
+  await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_light_audit_chat.png` });
+  await page.getByTestId('btn-close-chat').click();
+
+  await page.getByTestId('btn-open-settings').click();
+  await expect(page.getByTestId('settings-modal')).toBeVisible();
+  await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_light_audit_settings.png` });
+  await page.getByTestId('btn-close-settings').click();
 
   // 2. MacBook Air in Light Mode
   await page.setViewportSize({ width: 1280, height: 800 });
