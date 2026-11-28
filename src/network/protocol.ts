@@ -1,0 +1,76 @@
+import { z } from 'zod';
+import { DisplayNameSchema, PlayerIntentSchema } from '../engine/schemas';
+import type { PlayerViewState } from '../engine/types';
+
+export const MAX_WIRE_PAYLOAD_BYTES = 32_768;
+
+export const ReactionIdSchema = z.enum(['fire', 'devil', 'cry', 'gg', 'ice', 'bolt']);
+export type ReactionId = z.infer<typeof ReactionIdSchema>;
+
+export const ChatTextSchema = z
+  .string()
+  .trim()
+  .min(1, 'Message cannot be empty')
+  .max(160, 'Message must be 160 characters or fewer')
+  .refine((val) => !/[\u0000-\u001F\u007F]/.test(val), 'Invalid control characters');
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface ReactionBroadcast {
+  id: string;
+  senderId: string;
+  senderName: string;
+  reactionId: ReactionId;
+}
+
+export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('JOIN_REQUEST'),
+    displayName: DisplayNameSchema,
+    clientId: z.string().min(8).max(64),
+  }),
+  z.object({
+    type: z.literal('PLAYER_INTENT'),
+    intent: PlayerIntentSchema,
+  }),
+  z.object({
+    type: z.literal('CHAT_SEND'),
+    text: ChatTextSchema,
+  }),
+  z.object({
+    type: z.literal('REACTION_SEND'),
+    reactionId: ReactionIdSchema,
+  }),
+]);
+
+export type ClientToHostMessage = z.infer<typeof ClientToHostMessageSchema>;
+
+export type HostToClientMessage =
+  | { type: 'JOIN_PENDING'; hostName: string }
+  | { type: 'JOIN_APPROVED'; playerId: string; roomLocked: boolean }
+  | { type: 'JOIN_REJECTED'; reason: string }
+  | { type: 'KICKED'; reason: string }
+  | { type: 'STATE_SYNC'; view: PlayerViewState }
+  | { type: 'CHAT_BROADCAST'; message: ChatMessage }
+  | { type: 'REACTION_BROADCAST'; reaction: ReactionBroadcast }
+  | { type: 'ERROR_NOTICE'; message: string };
+
+export function parseClientMessage(raw: unknown): ClientToHostMessage | null {
+  try {
+    const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    if (!serialized || serialized.length > MAX_WIRE_PAYLOAD_BYTES) {
+      return null;
+    }
+    const parsedJson: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const result = ClientToHostMessageSchema.safeParse(parsedJson);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}

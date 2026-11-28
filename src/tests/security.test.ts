@@ -1,0 +1,165 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { applyIntent, createLobbyGameState, startRound } from '../engine/rules';
+import { sanitizeStateForPlayer } from '../engine/sanitize';
+import { DisplayNameSchema, PassphraseSchema, RoomCodeSchema } from '../engine/schemas';
+import { DEFAULT_RULES } from '../engine/types';
+import { AdmissionController } from '../network/admission';
+import { deriveRoomTopic } from '../network/crypto';
+import { parseInviteHash } from '../network/invite';
+import { MAX_WIRE_PAYLOAD_BYTES, parseClientMessage } from '../network/protocol';
+
+describe('Skyjojo Automated Security Checks', () => {
+  it('ANTI-CHEAT: sanitizeStateForPlayer never leaks face-down values or other players Peek cards', () => {
+    const lobby = createLobbyGameState(
+      [
+        { id: 'p1', name: 'Alice', isHost: true },
+        { id: 'p2', name: 'Bob', isHost: false },
+      ],
+      DEFAULT_RULES,
+    );
+    const started = startRound(lobby);
+    if (!started.ok) throw new Error(started.error);
+
+    const state = started.state;
+    // Simulate Alice peeking at her own card index 3
+    state.activePeek = { playerId: 'p1', indices: [3], remaining: 1 };
+
+    const viewForAlice = sanitizeStateForPlayer(state, 'p1');
+    const viewForBob = sanitizeStateForPlayer(state, 'p2');
+
+    const aliceInAliceView = viewForAlice.players.find((p) => p.id === 'p1')!;
+    const bobInAliceView = viewForAlice.players.find((p) => p.id === 'p2')!;
+    const aliceInBobView = viewForBob.players.find((p) => p.id === 'p1')!;
+
+    // Alice can see index 3 (her own peeked card), but NOT her other face-down cards or Bob's
+    expect(aliceInAliceView.grid[3]?.peeked).toBe(true);
+    expect(aliceInAliceView.grid[3]?.value).not.toBeNull();
+    expect(aliceInAliceView.grid[4]?.value).toBeNull();
+    expect(aliceInAliceView.grid[4]?.action).toBeNull();
+    for (const card of bobInAliceView.grid) {
+      expect(card?.value).toBeNull();
+      expect(card?.action).toBeNull();
+    }
+
+    // Bob MUST NOT see Alice's peeked card index 3!
+    expect(aliceInBobView.grid[3]?.value).toBeNull();
+    expect(aliceInBobView.grid[3]?.action).toBeNull();
+    expect(aliceInBobView.grid[3]?.peeked).toBeUndefined();
+  });
+
+  it('AUTHORIZATION: AdmissionController enforces Waiting Room approval, lock, kick, and rate limit', () => {
+    const ctrl = new AdmissionController(8);
+
+    // Unapproved peer cannot act
+    expect(ctrl.isAuthorized('peer-1')).toBe(false);
+    expect(ctrl.getAuthorizedPlayerId('peer-1')).toBeNull();
+
+    // Join request places peer in pending queue (still unauthorized!)
+    const req = ctrl.handleJoinRequest('peer-1', 'Charlie', 'client-abcdef1234', 1);
+    expect(req.status).toBe('pending');
+    expect(ctrl.isAuthorized('peer-1')).toBe(false);
+
+    // Host approves peer -> now authorized
+    const approved = ctrl.approvePeer('peer-1');
+    expect(approved).not.toBeNull();
+    expect(ctrl.isAuthorized('peer-1')).toBe(true);
+
+    // Host locks room -> new peer rejected
+    ctrl.setLocked(true);
+    const lockedReq = ctrl.handleJoinRequest('peer-2', 'Dave', 'client-99999999', 2);
+    expect(lockedReq.status).toBe('rejected');
+
+    // Host kicks peer-1 -> immediately unauthorized and cannot rejoin
+    ctrl.kickPeer('peer-1');
+    expect(ctrl.isAuthorized('peer-1')).toBe(false);
+    ctrl.setLocked(false);
+    const rejoin = ctrl.handleJoinRequest('peer-1', 'Charlie', 'client-abcdef1234', 1);
+    expect(rejoin.status).toBe('rejected');
+
+    // Rate limiting blocks spam (> 15 msgs in 1 second)
+    const now = 1_700_000_000_000;
+    for (let i = 0; i < 15; i += 1) {
+      expect(ctrl.checkRateLimit('peer-3', now)).toBe(true);
+    }
+    expect(ctrl.checkRateLimit('peer-3', now)).toBe(false);
+  });
+
+  it('INPUT & PROTOCOL VALIDATION: rejects XSS, out-of-turn spoofing, invalid indices, and oversized payloads', () => {
+    // XSS payloads in names & codes
+    expect(DisplayNameSchema.safeParse('<script>alert(1)</script>').success).toBe(false);
+    expect(DisplayNameSchema.safeParse('<img src=x onerror=alert(1)>').success).toBe(false);
+    expect(RoomCodeSchema.safeParse('ABC;DROP').success).toBe(false);
+    expect(PassphraseSchema.safeParse('ab').success).toBe(false);
+    expect(parseInviteHash('#join=<script>&k=valid-pass')).toBeNull();
+
+    // Oversized wire payload rejected
+    const hugePayload = JSON.stringify({
+      type: 'JOIN_REQUEST',
+      displayName: 'A'.repeat(MAX_WIRE_PAYLOAD_BYTES + 100),
+      clientId: '12345678',
+    });
+    expect(parseClientMessage(hugePayload)).toBeNull();
+
+    // Out-of-bounds grid index rejected by Zod wire schema
+    expect(
+      parseClientMessage({
+        type: 'PLAYER_INTENT',
+        intent: { type: 'PLACE_DRAWN', index: 99 },
+      }),
+    ).toBeNull();
+
+    // Oversized chat message (>160 chars) & invalid reaction ID rejected by Zod
+    expect(
+      parseClientMessage({
+        type: 'CHAT_SEND',
+        text: 'x'.repeat(161),
+      }),
+    ).toBeNull();
+    expect(
+      parseClientMessage({
+        type: 'REACTION_SEND',
+        reactionId: 'invalid-emoji',
+      }),
+    ).toBeNull();
+    expect(
+      parseClientMessage({
+        type: 'CHAT_SEND',
+        text: 'Nice column clear!',
+      }),
+    ).not.toBeNull();
+
+    // Out-of-turn & non-host spoofing rejected by engine
+    const lobby = createLobbyGameState(
+      [
+        { id: 'p1', name: 'Alice', isHost: true },
+        { id: 'p2', name: 'Bob', isHost: false },
+      ],
+      DEFAULT_RULES,
+    );
+    expect(applyIntent(lobby, 'p2', { type: 'START_NEXT_ROUND' }).ok).toBe(false);
+
+    const started = startRound(lobby);
+    if (!started.ok) throw new Error(started.error);
+    expect(applyIntent(started.state, 'spoofed-id', { type: 'FLIP_INITIAL', index: 0 }).ok).toBe(
+      false,
+    );
+  });
+
+  it('PRIVACY & CSP: room topic is SHA-256 hashed and index.html enforces strict CSP + no-referrer', async () => {
+    const code = 'SKY999';
+    const pass = 'secret-passphrase-42';
+    const topic = await deriveRoomTopic(code, pass);
+
+    expect(topic).toMatch(/^sj-[0-9a-f]{32}$/);
+    expect(topic).not.toContain(code);
+    expect(topic).not.toContain(pass);
+
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8');
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("object-src 'none'");
+    expect(html).toContain('name="referrer" content="no-referrer"');
+    expect(html).toContain('viewport-fit=cover');
+  });
+});

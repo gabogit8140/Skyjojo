@@ -1,0 +1,423 @@
+import {
+  Bot,
+  Check,
+  Copy,
+  Lock,
+  LogOut,
+  Play,
+  QrCode,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  UserMinus,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  BLITZ_RULES,
+  DEFAULT_RULES,
+  type PlayerViewState,
+  type RuleConfig,
+} from '../../engine/types';
+import { useI18n } from '../../i18n/LanguageContext';
+import type { PendingPeer } from '../../network/admission';
+import { generateInviteQrDataUrl } from '../../network/invite';
+import { BrandMark } from '../common/BrandMark';
+import { LanguageToggle } from '../common/LanguageToggle';
+import { ThemeToggle } from '../common/ThemeToggle';
+
+interface LobbyScreenProps {
+  roomCode: string;
+  passphrase: string;
+  inviteUrl: string;
+  isHost: boolean;
+  roomLocked: boolean;
+  pendingPeers: PendingPeer[];
+  view: PlayerViewState;
+  onApprove: (peerId: string) => void;
+  onReject: (peerId: string) => void;
+  onKick: (playerId: string) => void;
+  onAddBot: () => void;
+  onToggleLock: () => void;
+  onUpdateRules: (patch: Partial<RuleConfig>) => void;
+  onStartGame: () => void;
+  onLeave: () => void;
+}
+
+export function LobbyScreen({
+  roomCode,
+  passphrase,
+  inviteUrl,
+  isHost,
+  roomLocked,
+  pendingPeers,
+  view,
+  onApprove,
+  onReject,
+  onKick,
+  onAddBot,
+  onToggleLock,
+  onUpdateRules,
+  onStartGame,
+  onLeave,
+}: LobbyScreenProps) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [showQr, setShowQr] = useState(false);
+
+  useEffect(() => {
+    if (!showQr || !inviteUrl) return;
+    let active = true;
+    void generateInviteQrDataUrl(inviteUrl).then((dataUrl) => {
+      if (active) setQrUrl(dataUrl);
+    });
+    return () => {
+      active = false;
+    };
+  }, [showQr, inviteUrl]);
+
+  const handleCopy = async () => {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored in insecure contexts
+    }
+  };
+
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleNativeShare = async () => {
+    if (!inviteUrl || !canNativeShare) return;
+    try {
+      await navigator.share({
+        title: 'Skyjojo',
+        text: `Join my private Skyjojo table! Room: ${roomCode}`,
+        url: inviteUrl,
+      });
+    } catch {
+      // User dismissed share sheet
+    }
+  };
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <header className="flex items-center justify-between px-3 sm:px-5 py-2 border-b border-slate-800/80 shrink-0">
+        <BrandMark size="sm" />
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <LanguageToggle />
+          <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-emerald-300">
+            {roomCode}
+          </div>
+          <button
+            type="button"
+            onClick={onLeave}
+            aria-label={t.game.exit}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-slate-300"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3">
+        <div className="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="space-y-3">
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" /> {t.lobby.encryptedInvite}
+                </span>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={onToggleLock}
+                    className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${
+                      roomLocked
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                        : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {roomLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    {roomLocked ? t.lobby.locked : t.lobby.open}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="p-2 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{t.home.roomCode}</div>
+                  <div className="font-mono font-extrabold text-white tracking-wider">{roomCode}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{t.home.passphrase}</div>
+                  <div className="font-mono font-extrabold text-emerald-300 truncate">{passphrase}</div>
+                </div>
+              </div>
+
+              <div className={`grid gap-2 ${canNativeShare ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                {canNativeShare && (
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeShare()}
+                    data-testid="btn-share-invite"
+                    className="min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    {t.lobby.shareInvite}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  className="min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                >
+                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copied ? t.lobby.copied : t.lobby.copyInvite}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQr((v) => !v)}
+                  className="min-h-[44px] rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5"
+                >
+                  <QrCode className="w-4 h-4" />
+                  {showQr ? t.lobby.hideQr : t.lobby.showQr}
+                </button>
+              </div>
+
+              {showQr && qrUrl && (
+                <div className="flex flex-col items-center p-3 rounded-xl bg-white">
+                  <img src={qrUrl} alt="Room Invite QR Code" className="w-44 h-44" />
+                  <span className="text-[11px] font-bold text-slate-800 mt-1">
+                    {t.lobby.scanQrHint}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {isHost && pendingPeers.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/50 space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  {t.lobby.waitingRoom} ({pendingPeers.length})
+                </div>
+                {pendingPeers.map((peer) => (
+                  <div
+                    key={peer.peerId}
+                    className="flex items-center justify-between p-2 rounded-xl bg-slate-950/90 border border-slate-800"
+                  >
+                    <span className="text-sm font-bold text-white truncate pr-2">
+                      {peer.displayName}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onApprove(peer.peerId)}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-500 text-slate-950 font-bold flex items-center justify-center"
+                        aria-label={`Approve ${peer.displayName}`}
+                      >
+                        <Check className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onReject(peer.peerId)}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-300 flex items-center justify-center"
+                        aria-label={`Reject ${peer.displayName}`}
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                  {t.lobby.roster} ({view.players.length}/8)
+                </div>
+                {isHost && view.players.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={onAddBot}
+                    data-testid="btn-add-bot"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 flex items-center gap-1"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    + AI Bot
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {view.players.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      <span className="text-sm font-bold text-white">{p.name}</span>
+                      {p.isHost && (
+                        <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                          {t.lobby.hostBadge}
+                        </span>
+                      )}
+                    </div>
+                    {isHost && !p.isHost && (
+                      <button
+                        type="button"
+                        onClick={() => onKick(p.id)}
+                        aria-label={`Remove ${p.name}`}
+                        className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center"
+                      >
+                        <UserMinus className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 h-fit">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4" /> {t.lobby.rulesHeader}
+              </div>
+              <button
+                type="button"
+                disabled={!isHost}
+                onClick={() => onUpdateRules(view.rules.blitzMode ? DEFAULT_RULES : BLITZ_RULES)}
+                data-testid="btn-toggle-blitz-lobby"
+                className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-black uppercase tracking-wide flex items-center gap-1 border transition-all ${
+                  view.rules.blitzMode
+                    ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-md shadow-amber-400/25'
+                    : 'bg-slate-800 text-amber-300 border-amber-400/40 hover:bg-amber-500/15'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5 fill-current" />
+                Blitz {view.rules.blitzMode ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {(
+                [
+                  {
+                    key: 'specialCards',
+                    label: t.lobby.specialCardsLabel,
+                    desc: t.lobby.specialCardsDesc,
+                  },
+                  {
+                    key: 'rowClear',
+                    label: t.lobby.rowClearLabel,
+                    desc: t.lobby.rowClearDesc,
+                  },
+                  {
+                    key: 'noDoublePenalty',
+                    label: t.lobby.noDoubleLabel,
+                    desc: t.lobby.noDoubleDesc,
+                  },
+                ] as const
+              ).map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 min-h-[48px] cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-white">{item.label}</div>
+                    <div className="text-[11px] text-slate-400">{item.desc}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={!isHost}
+                    checked={view.rules[item.key]}
+                    onChange={(e) => onUpdateRules({ [item.key]: e.target.checked })}
+                    className="w-5 h-5 accent-emerald-500 shrink-0"
+                  />
+                </label>
+              ))}
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                  <div className="text-[11px] font-bold text-slate-300 mb-1.5">
+                    {t.lobby.targetScore}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([50, 100, 150] as const).map((score) => (
+                      <button
+                        key={score}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateRules({ targetScore: score })}
+                        className={`min-h-[36px] rounded-lg text-xs font-bold ${
+                          view.rules.targetScore === score
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {score}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                  <div className="text-[11px] font-bold text-slate-300 mb-1.5">
+                    {t.lobby.turnTimer}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {([0, 15, 30, 45] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateRules({ turnTimerSeconds: sec })}
+                        className={`min-h-[36px] rounded-lg text-[11px] font-bold ${
+                          view.rules.turnTimerSeconds === sec
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {sec === 0 ? t.lobby.off : `${sec}s`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer className="px-3 sm:px-5 py-2.5 border-t border-slate-800/80 bg-slate-950/60 shrink-0">
+        <div className="max-w-md mx-auto">
+          {isHost ? (
+            <button
+              type="button"
+              disabled={view.players.length < 2}
+              onClick={onStartGame}
+              data-testid="btn-start-online-game"
+              className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {view.players.length < 2
+                ? t.lobby.waitingFriend
+                : `${t.lobby.dealRound1} (${view.players.length})`}
+            </button>
+          ) : (
+            <div className="text-center text-xs font-semibold text-slate-300 py-2">
+              {t.lobby.waitingHostStart}
+            </div>
+          )}
+        </div>
+      </footer>
+    </div>
+  );
+}

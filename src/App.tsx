@@ -1,0 +1,143 @@
+import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
+import { BrandMark } from './components/common/BrandMark';
+import { GameTable } from './components/game/GameTable';
+import { SafeViewport } from './components/layout/SafeViewport';
+import { HomeScreen } from './components/lobby/HomeScreen';
+import { LobbyScreen } from './components/lobby/LobbyScreen';
+import { useGameSession } from './hooks/useGameSession';
+import { LanguageProvider, useI18n } from './i18n/LanguageContext';
+import { ThemeProvider } from './theme/ThemeContext';
+
+function SkyjojoShell() {
+  const { t } = useI18n();
+  const { state, initialInvite, actions } = useGameSession();
+
+  const renderContent = () => {
+    if (state.mode === 'idle') {
+      return (
+        <HomeScreen
+          initialInvite={initialInvite}
+          savedMatch={state.savedMatch}
+          onCreateOnline={(hostName) => void actions.createOnlineRoom(hostName)}
+          onJoinOnline={(guestName, code, pass) =>
+            void actions.joinOnlineRoom(guestName, code, pass)
+          }
+          onStartLocal={actions.startLocalGame}
+          onStartSoloBots={actions.startSoloVsBots}
+          onResumeSaved={() => void actions.resumeSavedMatch()}
+          onDeleteSaved={actions.deleteSavedMatch}
+        />
+      );
+    }
+
+    if (
+      state.status === 'connecting' ||
+      state.status === 'waiting-approval' ||
+      state.status === 'rejected' ||
+      state.status === 'kicked'
+    ) {
+      const isError = state.status === 'rejected' || state.status === 'kicked';
+      return (
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 text-center gap-4">
+          <BrandMark size="md" />
+          <div className="max-w-sm w-full p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3">
+            <div className="flex justify-center">
+              {isError ? (
+                <ShieldAlert className="w-10 h-10 text-rose-400" />
+              ) : (
+                <Loader2 className="w-10 h-10 text-emerald-400 animate-spin" />
+              )}
+            </div>
+            <h2 className="text-base font-extrabold text-white">
+              {state.status === 'waiting-approval'
+                ? t.connecting.approvalTitle
+                : isError
+                  ? t.connecting.deniedTitle
+                  : t.connecting.connectingTitle}
+            </h2>
+            <p className="text-xs text-slate-400">
+              {state.statusMessage ?? t.connecting.defaultMsg}
+            </p>
+            <button
+              type="button"
+              onClick={actions.disconnect}
+              className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
+            >
+              {t.connecting.backHome}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (!state.view) return null;
+
+    if (state.view.phase === 'LOBBY') {
+      return (
+        <LobbyScreen
+          roomCode={state.roomCode}
+          passphrase={state.passphrase}
+          inviteUrl={state.inviteUrl}
+          isHost={state.isHost}
+          roomLocked={state.roomLocked}
+          pendingPeers={state.pendingPeers}
+          view={state.view}
+          onApprove={actions.approvePendingPeer}
+          onReject={actions.rejectPendingPeer}
+          onKick={actions.kickPlayer}
+          onAddBot={actions.addBotToLobby}
+          onToggleLock={actions.toggleRoomLock}
+          onUpdateRules={actions.updateRules}
+          onStartGame={actions.startOnlineGame}
+          onLeave={actions.disconnect}
+        />
+      );
+    }
+
+    return (
+      <GameTable
+        view={state.view}
+        isHost={state.isHost}
+        isOnline={state.mode === 'online-host' || state.mode === 'online-guest'}
+        showPassCurtain={state.showPassCurtain}
+        chatMessages={state.chatMessages}
+        activeReaction={state.activeReaction}
+        voiceEnabled={state.voiceEnabled}
+        onDismissPassCurtain={actions.dismissPassCurtain}
+        onIntent={actions.sendIntent}
+        onSendChat={actions.sendChatMessage}
+        onSendReaction={actions.sendReaction}
+        onToggleVoice={() => void actions.toggleVoice()}
+        onLeave={actions.disconnect}
+      />
+    );
+  };
+
+  return (
+    <SafeViewport>
+      {renderContent()}
+      {state.errorToast && (
+        <div
+          role="alert"
+          className="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-rose-950/95 border border-rose-500/70 text-rose-100 text-xs font-bold flex items-center gap-2 shadow-2xl"
+          style={{ bottom: 'calc(var(--sab) + 16px)' }}
+        >
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{state.errorToast}</span>
+        </div>
+      )}
+    </SafeViewport>
+  );
+}
+
+export function App() {
+  return (
+    <ThemeProvider>
+      <LanguageProvider>
+        <SkyjojoShell />
+      </LanguageProvider>
+    </ThemeProvider>
+  );
+}
+
+export default App;

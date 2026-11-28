@@ -1,0 +1,457 @@
+import { BookOpen, Bot, Lock, Play, RotateCcw, ShieldCheck, Trash2, Users, Wifi, Zap } from 'lucide-react';
+import { useState } from 'react';
+import {
+  DisplayNameSchema,
+  PassphraseSchema,
+  RoomCodeSchema,
+} from '../../engine/schemas';
+import { BLITZ_RULES, DEFAULT_RULES, type RuleConfig } from '../../engine/types';
+import { useI18n } from '../../i18n/LanguageContext';
+import type { InvitePayload } from '../../network/invite';
+import type { SavedMatch } from '../../storage/savedGame';
+import { BrandMark } from '../common/BrandMark';
+import { InstallBanner } from '../common/InstallBanner';
+import { LanguageToggle } from '../common/LanguageToggle';
+import { ThemeToggle } from '../common/ThemeToggle';
+import { RulesModal } from '../game/RulesModal';
+
+interface HomeScreenProps {
+  initialInvite: InvitePayload | null;
+  savedMatch: SavedMatch | null;
+  onCreateOnline: (hostName: string) => void;
+  onJoinOnline: (guestName: string, roomCode: string, passphrase: string) => void;
+  onStartLocal: (playerNames: string[], rules: RuleConfig) => void;
+  onStartSoloBots: (playerName: string, botCount: number, rules: RuleConfig) => void;
+  onResumeSaved: () => void;
+  onDeleteSaved: () => void;
+}
+
+type HomeTab = 'create' | 'join' | 'local';
+
+export function HomeScreen({
+  initialInvite,
+  savedMatch,
+  onCreateOnline,
+  onJoinOnline,
+  onStartLocal,
+  onStartSoloBots,
+  onResumeSaved,
+  onDeleteSaved,
+}: HomeScreenProps) {
+  const { lang, t } = useI18n();
+  const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : 'create');
+  const [name, setName] = useState<string>('');
+  const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
+  const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
+  const [localNames, setLocalNames] = useState<string[]>(['Player 1', 'Player 2']);
+  const [vsBots, setVsBots] = useState<boolean>(false);
+  const [botCount, setBotCount] = useState<number>(2);
+  const [localBlitz, setLocalBlitz] = useState<boolean>(false);
+  const [localSpecialCards, setLocalSpecialCards] = useState<boolean>(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = DisplayNameSchema.safeParse(name);
+    if (!parsed.success) {
+      setFormError(t.home.invalidName);
+      return;
+    }
+    setFormError(null);
+    onCreateOnline(parsed.data);
+  };
+
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = DisplayNameSchema.safeParse(name);
+    if (!n.success) {
+      setFormError(t.home.invalidName);
+      return;
+    }
+    const c = RoomCodeSchema.safeParse(roomCode);
+    if (!c.success) {
+      setFormError(t.home.invalidCode);
+      return;
+    }
+    const p = PassphraseSchema.safeParse(passphrase);
+    if (!p.success) {
+      setFormError(t.home.invalidPassphrase);
+      return;
+    }
+    setFormError(null);
+    onJoinOnline(n.data, c.data, p.data);
+  };
+
+  const handleLocal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const rules: RuleConfig = localBlitz
+      ? { ...BLITZ_RULES, specialCards: localSpecialCards }
+      : { ...DEFAULT_RULES, specialCards: localSpecialCards };
+    if (vsBots) {
+      const parsed = DisplayNameSchema.safeParse(name || 'Player 1');
+      onStartSoloBots(parsed.success ? parsed.data : 'Player 1', botCount, rules);
+      return;
+    }
+    const cleaned = localNames.map((n, i) => {
+      const parsed = DisplayNameSchema.safeParse(n);
+      return parsed.success ? parsed.data : `Player ${i + 1}`;
+    });
+    onStartLocal(cleaned, rules);
+  };
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-y-auto">
+      <div className="w-full max-w-md iphone-landscape-home flex flex-col gap-3">
+        {/* Brand + Utility Controls */}
+        <div className="iphone-landscape-home-col flex flex-col items-center text-center gap-2.5">
+          <div className="flex items-center justify-between w-full gap-2">
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              data-testid="btn-home-rules"
+              className="min-h-[40px] px-3 rounded-xl bg-slate-900/90 border border-slate-700 hover:border-emerald-400/60 text-xs font-bold text-slate-200 flex items-center gap-1.5"
+            >
+              <BookOpen className="w-4 h-4 text-emerald-400" />
+              {t.home.openRulesBtn}
+            </button>
+            <div className="flex items-center gap-1.5">
+              <ThemeToggle />
+              <LanguageToggle />
+            </div>
+          </div>
+          <BrandMark size="lg" showSubtitle />
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/25 px-3 py-1 rounded-full">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.securityBadge}</span>
+          </div>
+
+          <InstallBanner />
+
+          {savedMatch && (
+            <div
+              data-testid="resume-match-card"
+              className="w-full rounded-2xl bg-slate-900/90 border border-amber-400/45 p-3 text-left space-y-2 shadow-lg"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {t.home.resumeTitle}
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                  {savedMatch.mode === 'online-host'
+                    ? `${t.home.savedOnlineTag} · ${savedMatch.roomCode}`
+                    : t.home.savedLocalTag}{' '}
+                  · {t.game.roundShort}
+                  {savedMatch.gameState.roundNumber}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {savedMatch.gameState.players.map((p) => (
+                  <span
+                    key={p.id}
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-200"
+                  >
+                    {p.name}: <strong className="text-amber-300">{p.totalScore}</strong>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onResumeSaved}
+                  data-testid="btn-resume-saved"
+                  className="flex-1 min-h-[40px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  {t.home.resumeBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeleteSaved}
+                  data-testid="btn-delete-saved"
+                  aria-label={t.home.deleteSaveBtn}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 flex items-center justify-center"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Mode Switcher + Form Card */}
+        <div className="iphone-landscape-home-col space-y-2.5 w-full">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800">
+            {(
+              [
+                { id: 'create', label: t.tabs.create, icon: Wifi },
+                { id: 'join', label: t.tabs.join, icon: Lock },
+                { id: 'local', label: t.tabs.local, icon: Users },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setTab(id);
+                  setFormError(null);
+                }}
+                data-testid={`tab-${id}`}
+                className={`min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  tab === id
+                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
+                    : 'text-slate-300 hover:bg-slate-800/80'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 sm:p-5 shadow-2xl">
+            {tab === 'create' && (
+              <form onSubmit={handleCreate} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                    {t.home.displayName}
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t.home.hostPlaceholder}
+                    maxLength={20}
+                    autoComplete="nickname"
+                    data-testid="input-host-name"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">{t.home.hostDesc}</p>
+                {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
+                <button
+                  type="submit"
+                  data-testid="btn-create-room"
+                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  {t.home.createRoomBtn}
+                </button>
+              </form>
+            )}
+
+            {tab === 'join' && (
+              <form onSubmit={handleJoin} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    {t.home.displayName}
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t.home.guestPlaceholder}
+                    maxLength={20}
+                    data-testid="input-guest-name"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                      {t.home.roomCode}
+                    </label>
+                    <input
+                      type="text"
+                      value={roomCode}
+                      onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                      placeholder="ABC123"
+                      maxLength={12}
+                      data-testid="input-room-code"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono uppercase tracking-wider text-sm focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                      {t.home.passphrase}
+                    </label>
+                    <input
+                      type="text"
+                      value={passphrase}
+                      onChange={(e) => setPassphrase(e.target.value)}
+                      placeholder="coral-fox-42"
+                      maxLength={64}
+                      data-testid="input-passphrase"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                </div>
+                {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
+                <button
+                  type="submit"
+                  data-testid="btn-join-room"
+                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-indigo-500 to-emerald-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
+                >
+                  <Lock className="w-4 h-4" />
+                  {t.home.joinRoomBtn}
+                </button>
+              </form>
+            )}
+
+            {tab === 'local' && (
+              <form onSubmit={handleLocal} className="space-y-3">
+                {/* Toggle between Pass-and-Play and Solo vs. Local AI Bots */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setVsBots(false)}
+                    className={`min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 ${
+                      !vsBots ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    {lang === 'fr' ? 'Passer l’écran' : 'Pass & Play'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVsBots(true)}
+                    data-testid="btn-mode-bots"
+                    className={`min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 ${
+                      vsBots ? 'bg-indigo-500 text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    {lang === 'fr' ? 'Solo vs Bots' : 'Solo vs Bots'}
+                  </button>
+                </div>
+
+                {vsBots ? (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t.home.hostPlaceholder}
+                      maxLength={20}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-xs font-semibold focus:outline-none focus:border-emerald-400"
+                    />
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800">
+                      <span className="text-xs font-bold text-slate-300">
+                        {lang === 'fr' ? 'Nombre de Bots' : 'AI Bots'} ({botCount})
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={botCount <= 1}
+                          onClick={() => setBotCount((c) => Math.max(1, c - 1))}
+                          className="min-w-[40px] min-h-[36px] rounded-lg bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          disabled={botCount >= 5}
+                          onClick={() => setBotCount((c) => Math.min(5, c + 1))}
+                          className="min-w-[40px] min-h-[36px] rounded-lg bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-300">
+                        {t.home.playersCount} ({localNames.length})
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={localNames.length <= 2}
+                          onClick={() => setLocalNames((prev) => prev.slice(0, -1))}
+                          className="min-w-[44px] min-h-[36px] rounded-lg bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          disabled={localNames.length >= 8}
+                          onClick={() =>
+                            setLocalNames((prev) => [...prev, `Player ${prev.length + 1}`])
+                          }
+                          className="min-w-[44px] min-h-[36px] rounded-lg bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {localNames.map((pName, idx) => (
+                        <input
+                          key={idx}
+                          type="text"
+                          value={pName}
+                          onChange={(e) =>
+                            setLocalNames((prev) =>
+                              prev.map((v, i) => (i === idx ? e.target.value : v)),
+                            )
+                          }
+                          maxLength={20}
+                          className="min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-emerald-400"
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+                <div className="grid grid-cols-1 gap-1.5">
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 cursor-pointer min-h-[44px]">
+                    <span className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-400 fill-current" />
+                      {lang === 'fr'
+                        ? 'Mode Blitz (4 cartes, 15s, 50 pts)'
+                        : 'Blitz Mode (4-Card Start, 15s, 50 pts)'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={localBlitz}
+                      onChange={(e) => setLocalBlitz(e.target.checked)}
+                      data-testid="toggle-local-blitz"
+                      className="w-5 h-5 accent-amber-400"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer min-h-[44px]">
+                    <span className="text-xs font-semibold text-slate-200">
+                      {t.home.specialCardsToggle}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={localSpecialCards}
+                      onChange={(e) => setLocalSpecialCards(e.target.checked)}
+                      className="w-5 h-5 accent-emerald-500"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  data-testid="btn-start-local"
+                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  {vsBots
+                    ? lang === 'fr'
+                      ? `Jouer vs ${botCount} Bot${botCount > 1 ? 's' : ''}`
+                      : `Play vs ${botCount} Bot${botCount > 1 ? 's' : ''}`
+                    : t.home.startLocalBtn}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <RulesModal open={rulesOpen} rules={DEFAULT_RULES} onClose={() => setRulesOpen(false)} />
+    </div>
+  );
+}
