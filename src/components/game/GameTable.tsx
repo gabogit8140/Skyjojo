@@ -6,8 +6,7 @@ import {
   Eye,
   Lightbulb,
   MessageCircle,
-  Mic,
-  MicOff,
+  Radio,
   Settings,
   Shield,
   SkipForward,
@@ -42,36 +41,41 @@ import { RoundSummaryModal } from './RoundSummaryModal';
 import { RulesModal } from './RulesModal';
 import { SettingsModal } from './SettingsModal';
 import { TableCenterPiles } from './TableCenterPiles';
+import { TelescripteurBar } from './TelescripteurBar';
 
 interface GameTableProps {
   view: PlayerViewState;
   isHost: boolean;
-  isOnline: boolean;
   showPassCurtain: boolean;
   chatMessages: ChatMessage[];
   activeReaction: ReactionBroadcast | null;
-  voiceEnabled: boolean;
+  playingClipId: string | null;
+  tickerEnabled: boolean;
+  onToggleTicker: () => void;
+  onPlayClip: (msg: ChatMessage) => void;
   onDismissPassCurtain: () => void;
   onIntent: (intent: PlayerIntent) => void;
   onSendChat: (text: string) => void;
   onSendReaction: (reactionId: ReactionId) => void;
-  onToggleVoice: () => void;
+  onSendVoice: (audioDataUrl: string, durationMs: number) => void;
   onLeave: () => void;
 }
 
 export function GameTable({
   view,
   isHost,
-  isOnline,
   showPassCurtain,
   chatMessages,
   activeReaction,
-  voiceEnabled,
+  playingClipId,
+  tickerEnabled,
+  onToggleTicker,
+  onPlayClip,
   onDismissPassCurtain,
   onIntent,
   onSendChat,
   onSendReaction,
-  onToggleVoice,
+  onSendVoice,
   onLeave,
 }: GameTableProps) {
   const { lang, t } = useI18n();
@@ -365,21 +369,19 @@ export function GameTable({
               </span>
             </div>
           </div>
-          {isOnline && (
-            <button
-              type="button"
-              onClick={onToggleVoice}
-              aria-label={voiceEnabled ? 'Mute microphone' : 'Enable voice chat'}
-              data-testid="btn-toggle-voice"
-              className={`min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center transition-colors ${
-                voiceEnabled
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-md shadow-emerald-500/30'
-                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-400/60'
-              }`}
-            >
-              {voiceEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onToggleTicker}
+            aria-label={lang === 'fr' ? 'Téléscripteur' : 'Live Ticker'}
+            data-testid="btn-toggle-ticker"
+            className={`min-w-[40px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
+              tickerEnabled
+                ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-sm'
+                : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-400/60'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setChatOpen(true)}
@@ -405,6 +407,19 @@ export function GameTable({
           </button>
         </div>
       </header>
+
+      {/* Always-Visible Casino Téléscripteur Live Bar (toggleable anytime!) */}
+      {tickerEnabled && (
+        <TelescripteurBar
+          messages={chatMessages}
+          playingClipId={playingClipId}
+          onPlayClip={onPlayClip}
+          onSendMessage={onSendChat}
+          onSendReaction={onSendReaction}
+          onSendVoice={onSendVoice}
+          onOpenFullChat={() => setChatOpen(true)}
+        />
+      )}
 
       {/* Main Full-Screen Tabletop */}
       <main className="flex-1 min-h-0 flex flex-col px-3 sm:px-5 py-1.5 iphone-landscape-main gap-1.5 overflow-hidden">
@@ -570,8 +585,11 @@ export function GameTable({
         open={chatOpen}
         messages={chatMessages}
         selfPlayerId={selfPlayer.id}
+        tickerEnabled={tickerEnabled}
+        onToggleTicker={onToggleTicker}
         onSendMessage={onSendChat}
         onSendReaction={onSendReaction}
+        onSendVoice={onSendVoice}
         onClose={() => setChatOpen(false)}
       />
 

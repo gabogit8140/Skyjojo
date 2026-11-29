@@ -209,8 +209,8 @@ test('Multi-Player (6 Players) Opponent Zoom Modal & All-Boards Gallery on iPhon
   await page.getByTestId('grid-card-1').click();
   await page.getByTestId('btn-ready-turn').click();
 
-  // Tap Player 1's opponent pod to open the frosted-glass Zoom Inspector
-  await page.getByTestId('opponent-pill-local-1').click();
+  // Tap the first opponent pod to open the frosted-glass Zoom Inspector
+  await page.locator('[data-testid^="opponent-pill-"]').first().click();
   await expect(page.getByTestId('opponent-zoom-modal')).toBeVisible();
   await page.screenshot({ path: `${ARTIFACT_DIR}/e2e_v7_zoom_iphone_promax.png` });
 
@@ -338,19 +338,27 @@ test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Ch
   // 3. Host receives Bob's encrypted JOIN_REQUEST in the Waiting Room & approves!
   const approveBtn = hostPage.getByRole('button', { name: 'Approve Bob' });
   await expect(approveBtn).toBeVisible({ timeout: 15_000 });
+  await hostPage.screenshot({ path: `${ARTIFACT_DIR}/e2e_v13_light_accept_invitee.png` });
   await approveBtn.click();
 
-  // Guest lands directly inside the synced Lobby!
+  // Guest lands directly inside the synced Lobby with Téléscripteur visible!
   await expect(guestPage.getByTestId('btn-open-lobby-chat')).toBeVisible({ timeout: 12_000 });
+  await expect(guestPage.getByTestId('telescripteur-bar')).toBeVisible();
 
-  // 4. Live encrypted Table Chat between Host & Guest right inside the Lobby!
+  // 4. Live encrypted Table Chat & 1-Tap Téléscripteur Brag between Host & Guest!
+  await guestPage.setViewportSize({ width: 820, height: 932 });
+  await guestPage.getByTestId('btn-ticker-brag-fire').click();
+  await expect(hostPage.getByTestId('telescripteur-bar')).toContainText('Bob:');
+
   await guestPage.getByTestId('btn-open-lobby-chat').click();
   await guestPage.getByTestId('input-chat-message').fill('Hello from QR scan!');
   await guestPage.getByTestId('btn-send-chat').click();
   await guestPage.getByTestId('btn-close-chat').click();
 
   await hostPage.getByTestId('btn-open-lobby-chat').click();
-  await expect(hostPage.getByText('Hello from QR scan!')).toBeVisible({ timeout: 10_000 });
+  await expect(
+    hostPage.getByTestId('chat-drawer').getByText('Hello from QR scan!'),
+  ).toBeVisible({ timeout: 10_000 });
   await hostPage.getByTestId('input-chat-message').fill('Welcome Bob!');
   await hostPage.getByTestId('btn-send-chat').click();
   await hostPage.getByTestId('btn-close-chat').click();

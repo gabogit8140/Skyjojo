@@ -105,8 +105,13 @@ function SkyjojoShell() {
           pendingPeers={state.pendingPeers}
           view={state.view}
           chatMessages={state.chatMessages}
+          playingClipId={state.playingClipId}
+          tickerEnabled={state.tickerEnabled}
+          onToggleTicker={actions.toggleTicker}
+          onPlayClip={actions.markClipPlaying}
           onSendChat={actions.sendChatMessage}
           onSendReaction={actions.sendReaction}
+          onSendVoice={actions.sendVoiceMessage}
           onNotifyFriends={() =>
             void actions.notifyRoomFriends(state.roomCode, state.passphrase)
           }
@@ -126,16 +131,18 @@ function SkyjojoShell() {
       <GameTable
         view={state.view}
         isHost={state.isHost}
-        isOnline={state.mode === 'online-host' || state.mode === 'online-guest'}
         showPassCurtain={state.showPassCurtain}
         chatMessages={state.chatMessages}
         activeReaction={state.activeReaction}
-        voiceEnabled={state.voiceEnabled}
+        playingClipId={state.playingClipId}
+        tickerEnabled={state.tickerEnabled}
+        onToggleTicker={actions.toggleTicker}
+        onPlayClip={actions.markClipPlaying}
         onDismissPassCurtain={actions.dismissPassCurtain}
         onIntent={actions.sendIntent}
         onSendChat={actions.sendChatMessage}
         onSendReaction={actions.sendReaction}
-        onToggleVoice={() => void actions.toggleVoice()}
+        onSendVoice={actions.sendVoiceMessage}
         onLeave={actions.disconnect}
       />
     );

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { playBragStinger, playVoiceClip } from '../audio/voiceBrag';
 import { computeBotIntent } from '../engine/bot';
 import {
   applyIntent,
@@ -24,6 +25,7 @@ import { buildInviteUrl, parseInviteHash } from '../network/invite';
 import { connectP2PRoom, type P2PRoomHandle } from '../network/p2pRoom';
 import {
   ChatTextSchema,
+  VoiceDataUrlSchema,
   type ChatMessage,
   type ReactionBroadcast,
   type ReactionId,
@@ -72,11 +74,22 @@ export interface GameSessionState {
   errorToast: string | null;
   chatMessages: ChatMessage[];
   activeReaction: ReactionBroadcast | null;
+  playingClipId: string | null;
+  tickerEnabled: boolean;
   voiceEnabled: boolean;
   savedMatch: SavedMatch | null;
   savedRooms: SavedRoom[];
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
 }
+
+const QUICK_REACTION_LABELS: Record<ReactionId, string> = {
+  fire: '🔥 Nice clear!',
+  devil: '😈 Watch out!',
+  cry: '😭 Nooo!',
+  gg: '🎉 GG!',
+  ice: '🥶 Shielded!',
+  bolt: '⚡ Your move!',
+};
 
 export function useGameSession() {
   const [mode, setMode] = useState<SessionMode>('idle');
@@ -93,6 +106,14 @@ export function useGameSession() {
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [activeReaction, setActiveReaction] = useState<ReactionBroadcast | null>(null);
+  const [playingClipId, setPlayingClipId] = useState<string | null>(null);
+  const [tickerEnabled, setTickerEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('skyjojo-ticker-open') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
   const [savedMatch, setSavedMatch] = useState<SavedMatch | null>(() => loadSavedMatch());
   const [savedRooms, setSavedRooms] = useState<SavedRoom[]>(() => loadSavedRooms());
@@ -121,9 +142,16 @@ export function useGameSession() {
 
   const pushChatMessage = useCallback((message: ChatMessage) => {
     setChatMessages((prev) => [...prev.slice(-49), message]);
+    if (message.audioDataUrl && message.senderId !== selfIdRef.current) {
+      setPlayingClipId(message.id);
+      playVoiceClip(message.audioDataUrl, false, () => {
+        setPlayingClipId((prev) => (prev === message.id ? null : prev));
+      });
+    }
   }, []);
 
   const triggerReaction = useCallback((reaction: ReactionBroadcast) => {
+    playBragStinger(reaction.reactionId);
     setActiveReaction(reaction);
     window.setTimeout(() => {
       setActiveReaction((prev) => (prev?.id === reaction.id ? null : prev));
@@ -402,17 +430,54 @@ export function useGameSession() {
             const playerId = admission.getAuthorizedPlayerId(peerId);
             if (!playerId || !canonicalRef.current) return;
             const sender = canonicalRef.current.players.find((p) => p.id === playerId);
+            const senderName = sender?.name ?? 'Player';
             const reaction: ReactionBroadcast = {
               id: generateClientId().slice(0, 12),
               senderId: playerId,
-              senderName: sender?.name ?? 'Player',
+              senderName,
               reactionId: msg.reactionId,
             };
+            const bragChat: ChatMessage = {
+              id: reaction.id,
+              senderId: playerId,
+              senderName,
+              text: QUICK_REACTION_LABELS[msg.reactionId],
+              timestamp: Date.now(),
+              reactionId: msg.reactionId,
+            };
+            pushChatMessage(bragChat);
             triggerReaction(reaction);
             for (const peer of admission.listApproved()) {
               p2pRef.current?.sendToPeer(peer.peerId, {
+                type: 'CHAT_BROADCAST',
+                message: bragChat,
+              });
+              p2pRef.current?.sendToPeer(peer.peerId, {
                 type: 'REACTION_BROADCAST',
                 reaction,
+              });
+            }
+            return;
+          }
+
+          if (msg.type === 'VOICE_SEND') {
+            const playerId = admission.getAuthorizedPlayerId(peerId);
+            if (!playerId || !canonicalRef.current) return;
+            const sender = canonicalRef.current.players.find((p) => p.id === playerId);
+            const voiceMsg: ChatMessage = {
+              id: generateClientId().slice(0, 12),
+              senderId: playerId,
+              senderName: sender?.name ?? 'Player',
+              text: '🎙️ Voice brag',
+              timestamp: Date.now(),
+              audioDataUrl: msg.audioDataUrl,
+              durationMs: msg.durationMs,
+            };
+            pushChatMessage(voiceMsg);
+            for (const peer of admission.listApproved()) {
+              p2pRef.current?.sendToPeer(peer.peerId, {
+                type: 'CHAT_BROADCAST',
+                message: voiceMsg,
               });
             }
           }
@@ -958,10 +1023,23 @@ export function useGameSession() {
         senderName,
         reactionId,
       };
+      const bragChat: ChatMessage = {
+        id: reaction.id,
+        senderId,
+        senderName,
+        text: QUICK_REACTION_LABELS[reactionId],
+        timestamp: Date.now(),
+        reactionId,
+      };
+      pushChatMessage(bragChat);
       triggerReaction(reaction);
 
       if (mode === 'online-host') {
         for (const peer of admissionRef.current.listApproved()) {
+          p2pRef.current?.sendToPeer(peer.peerId, {
+            type: 'CHAT_BROADCAST',
+            message: bragChat,
+          });
           p2pRef.current?.sendToPeer(peer.peerId, {
             type: 'REACTION_BROADCAST',
             reaction,
@@ -969,8 +1047,70 @@ export function useGameSession() {
         }
       }
     },
-    [mode, triggerReaction],
+    [mode, pushChatMessage, triggerReaction],
   );
+
+  const sendVoiceMessage = useCallback(
+    (audioDataUrl: string, durationMs: number) => {
+      const valid = VoiceDataUrlSchema.safeParse(audioDataUrl);
+      if (!valid.success) return;
+      const clampedDuration = Math.min(8000, Math.max(200, Math.round(durationMs)));
+
+      if (mode === 'online-guest') {
+        p2pRef.current?.sendToHost({
+          type: 'VOICE_SEND',
+          audioDataUrl: valid.data,
+          durationMs: clampedDuration,
+        });
+        return;
+      }
+
+      const senderId = selfIdRef.current || 'host';
+      const senderName =
+        canonicalRef.current?.players.find((p) => p.id === senderId)?.name ??
+        selfNameRef.current;
+
+      const voiceMsg: ChatMessage = {
+        id: generateClientId().slice(0, 12),
+        senderId,
+        senderName,
+        text: '🎙️ Voice brag',
+        timestamp: Date.now(),
+        audioDataUrl: valid.data,
+        durationMs: clampedDuration,
+      };
+      pushChatMessage(voiceMsg);
+
+      if (mode === 'online-host') {
+        for (const peer of admissionRef.current.listApproved()) {
+          p2pRef.current?.sendToPeer(peer.peerId, {
+            type: 'CHAT_BROADCAST',
+            message: voiceMsg,
+          });
+        }
+      }
+    },
+    [mode, pushChatMessage],
+  );
+
+  const toggleTicker = useCallback(() => {
+    setTickerEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('skyjojo-ticker-open', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const markClipPlaying = useCallback((msg: ChatMessage) => {
+    setPlayingClipId(msg.id);
+    window.setTimeout(() => {
+      setPlayingClipId((prev) => (prev === msg.id ? null : prev));
+    }, Math.max(1200, msg.durationMs ?? 1800));
+  }, []);
 
   const toggleVoice = useCallback(async () => {
     if (voiceEnabled) {
@@ -1113,6 +1253,8 @@ export function useGameSession() {
       errorToast,
       chatMessages,
       activeReaction,
+      playingClipId,
+      tickerEnabled,
       voiceEnabled,
       savedMatch,
       savedRooms,
@@ -1140,6 +1282,9 @@ export function useGameSession() {
       sendIntent,
       sendChatMessage,
       sendReaction,
+      sendVoiceMessage,
+      toggleTicker,
+      markClipPlaying,
       toggleVoice,
       dismissPassCurtain,
       disconnect,

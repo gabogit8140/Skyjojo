@@ -106,7 +106,7 @@ export async function connectP2PRoom(
   };
 
   const handleIncomingCiphertext = async (cipher: string) => {
-    if (closed || cipher.length > 65_536) return;
+    if (closed || cipher.length > 120_000) return;
     const plain = await decryptRoomPayload(aesKey, cipher);
     if (!plain) return;
 

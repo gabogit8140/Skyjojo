@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Play,
   QrCode,
+  Radio,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -31,6 +32,7 @@ import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ChatDrawer } from '../game/ChatDrawer';
+import { TelescripteurBar } from '../game/TelescripteurBar';
 
 interface LobbyScreenProps {
   roomCode: string;
@@ -41,8 +43,13 @@ interface LobbyScreenProps {
   pendingPeers: PendingPeer[];
   view: PlayerViewState;
   chatMessages: ChatMessage[];
+  playingClipId: string | null;
+  tickerEnabled: boolean;
+  onToggleTicker: () => void;
+  onPlayClip: (msg: ChatMessage) => void;
   onSendChat: (text: string) => void;
   onSendReaction: (reactionId: ReactionId) => void;
+  onSendVoice: (audioDataUrl: string, durationMs: number) => void;
   onNotifyFriends: () => void;
   onApprove: (peerId: string) => void;
   onReject: (peerId: string) => void;
@@ -63,8 +70,13 @@ export function LobbyScreen({
   pendingPeers,
   view,
   chatMessages,
+  playingClipId,
+  tickerEnabled,
+  onToggleTicker,
+  onPlayClip,
   onSendChat,
   onSendReaction,
+  onSendVoice,
   onNotifyFriends,
   onApprove,
   onReject,
@@ -137,9 +149,22 @@ export function LobbyScreen({
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <LanguageToggle />
-          <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-emerald-300">
+          <div className="hidden sm:block px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-emerald-300">
             {roomCode}
           </div>
+          <button
+            type="button"
+            onClick={onToggleTicker}
+            aria-label={lang === 'fr' ? 'Téléscripteur' : 'Live Ticker'}
+            data-testid="btn-toggle-lobby-ticker"
+            className={`min-w-[42px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
+              tickerEnabled
+                ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-sm'
+                : 'bg-slate-900 border-slate-700 text-slate-300'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setChatOpen(true)}
@@ -164,6 +189,18 @@ export function LobbyScreen({
           </button>
         </div>
       </header>
+
+      {tickerEnabled && (
+        <TelescripteurBar
+          messages={chatMessages}
+          playingClipId={playingClipId}
+          onPlayClip={onPlayClip}
+          onSendMessage={onSendChat}
+          onSendReaction={onSendReaction}
+          onSendVoice={onSendVoice}
+          onOpenFullChat={() => setChatOpen(true)}
+        />
+      )}
 
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3">
         <div className="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -262,34 +299,38 @@ export function LobbyScreen({
             </div>
 
             {isHost && pendingPeers.length > 0 && (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/50 space-y-2">
+              <div
+                data-testid="waiting-room-card"
+                className="p-3.5 rounded-2xl bg-slate-900/95 border-2 border-amber-400 space-y-2 shadow-lg"
+              >
                 <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
                   {t.lobby.waitingRoom} ({pendingPeers.length})
                 </div>
                 {pendingPeers.map((peer) => (
                   <div
                     key={peer.peerId}
-                    className="flex items-center justify-between p-2 rounded-xl bg-slate-950/90 border border-slate-800"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/90 border border-slate-800"
                   >
-                    <span className="text-sm font-bold text-white truncate pr-2">
+                    <span className="text-sm font-extrabold text-white truncate pr-2">
                       {peer.displayName}
                     </span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => onApprove(peer.peerId)}
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-500 text-slate-950 font-bold flex items-center justify-center"
+                        className="min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 shadow-sm"
                         aria-label={`Approve ${peer.displayName}`}
                       >
-                        <Check className="w-5 h-5" />
+                        <Check className="w-4 h-4" />
+                        <span>{lang === 'fr' ? 'Accepter' : 'Accept'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onReject(peer.peerId)}
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-300 flex items-center justify-center"
+                        className="min-w-[42px] min-h-[42px] rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-300 flex items-center justify-center"
                         aria-label={`Reject ${peer.displayName}`}
                       >
-                        <X className="w-5 h-5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -484,8 +525,11 @@ export function LobbyScreen({
           open={chatOpen}
           messages={chatMessages}
           selfPlayerId={selfPlayer.id}
+          tickerEnabled={tickerEnabled}
+          onToggleTicker={onToggleTicker}
           onSendMessage={onSendChat}
           onSendReaction={onSendReaction}
+          onSendVoice={onSendVoice}
           onClose={() => setChatOpen(false)}
         />
       )}

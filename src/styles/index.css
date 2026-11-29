@@ -61,6 +61,18 @@ body,
   }
 }
 
+/* Extra top clearance on iPad (Portrait & Landscape) so the iPadOS top status / ··· island bar NEVER blurs or overlaps the header */
+@media (min-width: 680px) and (any-pointer: coarse) {
+  .safe-viewport {
+    padding-top: max(calc(var(--sat) + 16px), 38px);
+  }
+}
+@media (min-width: 1000px) and (min-height: 900px) {
+  .safe-viewport {
+    padding-top: calc(var(--sat) + 16px);
+  }
+}
+
 /* Tactile white-rimmed casino playing card */
 .premium-card {
   box-shadow:
@@ -298,15 +310,15 @@ html[data-theme="light"] .premium-card-back {
     0 9px 18px -4px rgba(15, 39, 28, 0.34);
 }
 
-/* Frosted warm ivory header/footer & high-contrast porcelain panels in Riviera Light Mode */
+/* Crisp solid warm ivory header/footer (no double-blur against iPadOS status bar) & high-contrast porcelain panels in Riviera Light Mode */
 html[data-theme="light"] header,
 html[data-theme="light"] footer {
-  background-color: rgba(252, 250, 245, 0.92);
-  border-color: rgba(212, 196, 165, 0.65);
-  backdrop-filter: blur(16px);
+  background-color: #fcfaf5;
+  border-color: rgba(200, 182, 146, 0.78);
+  backdrop-filter: none;
 }
 
-/* Modal cards, panels & drawers become crisp warm ivory porcelain */
+/* Modal cards, panels & drawers become crisp warm ivory porcelain — covers ALL opacity variants */
 html[data-theme="light"] .bg-slate-900,
 html[data-theme="light"] .bg-slate-900\/95,
 html[data-theme="light"] .bg-slate-900\/90,
@@ -314,18 +326,18 @@ html[data-theme="light"] .bg-slate-900\/85,
 html[data-theme="light"] .bg-slate-900\/80,
 html[data-theme="light"] .bg-slate-900\/75,
 html[data-theme="light"] .bg-slate-900\/70 {
-  background-color: rgba(253, 251, 247, 0.96) !important;
-  border-color: rgba(200, 178, 130, 0.78) !important;
+  background-color: #fdfbf7 !important;
+  border-color: rgba(196, 174, 128, 0.82) !important;
   color: #0f172a;
 }
 
 /* Modal backdrops stay translucent dark scrims in Light Mode; modal cards are crisp solid white */
 html[data-theme="light"] [role="dialog"] {
-  background-color: rgba(15, 23, 42, 0.52) !important;
+  background-color: rgba(15, 23, 42, 0.54) !important;
 }
 html[data-theme="light"] [role="dialog"] > div {
   background-color: #ffffff !important;
-  border-color: rgba(148, 163, 184, 0.55) !important;
+  border-color: rgba(148, 163, 184, 0.6) !important;
   color: #0f172a;
 }
 html[data-theme="light"] [data-testid="btn-send-chat"]:disabled {
@@ -333,31 +345,81 @@ html[data-theme="light"] [data-testid="btn-send-chat"]:disabled {
   color: #64748b !important;
 }
 
-/* Crisp porcelain contrast for badges & secondary action pills on Riviera green felt */
-html[data-theme="light"] .bg-emerald-500\/10 {
-  background-color: rgba(253, 251, 247, 0.92) !important;
-  border-color: rgba(200, 178, 130, 0.75) !important;
+/* Crisp opaque pastel-porcelain surfaces for ALL tinted cards, Waiting Room accept rows, banners & badges */
+html[data-theme="light"] .bg-emerald-500\/10,
+html[data-theme="light"] .bg-emerald-500\/12,
+html[data-theme="light"] .bg-emerald-500\/15,
+html[data-theme="light"] .bg-emerald-500\/18,
+html[data-theme="light"] .bg-emerald-500\/20 {
+  background-color: #ecfdf5 !important;
+  border-color: rgba(16, 185, 129, 0.55) !important;
+  color: #064e3b;
+}
+html[data-theme="light"] .bg-amber-500\/10,
+html[data-theme="light"] .bg-amber-500\/15,
+html[data-theme="light"] .bg-amber-500\/20 {
+  background-color: #fffbeb !important;
+  border-color: rgba(245, 158, 11, 0.65) !important;
+  color: #78350f;
+}
+html[data-theme="light"] .bg-indigo-500\/12,
+html[data-theme="light"] .bg-indigo-500\/20 {
+  background-color: #eef2ff !important;
+  border-color: rgba(99, 102, 241, 0.55) !important;
+  color: #312e81;
+}
+html[data-theme="light"] .bg-teal-500\/20,
+html[data-theme="light"] .bg-teal-950\/80,
+html[data-theme="light"] .bg-teal-950\/90 {
+  background-color: #f0fdfa !important;
+  border-color: rgba(20, 184, 166, 0.55) !important;
+  color: #134e4a;
 }
 html[data-theme="light"] .bg-rose-500\/20,
-html[data-theme="light"] .bg-rose-500\/15 {
-  background-color: rgba(255, 241, 242, 0.95) !important;
-  border-color: rgba(225, 29, 72, 0.45) !important;
+html[data-theme="light"] .bg-rose-500\/15,
+html[data-theme="light"] .bg-rose-950\/95 {
+  background-color: #fff1f2 !important;
+  border-color: rgba(225, 29, 72, 0.5) !important;
+  color: #881337;
 }
-html[data-theme="light"] .text-emerald-300\/80 {
+html[data-theme="light"] .text-rose-100 {
+  color: #881337 !important;
+}
+html[data-theme="light"] .text-emerald-300\/80,
+html[data-theme="light"] .text-emerald-300\/90 {
   color: #064e3b !important;
 }
 
+/* ALL slate-950 opacity variants (including /90 used in Waiting Room accept invitee row!) */
 html[data-theme="light"] .bg-slate-950,
 html[data-theme="light"] .bg-slate-950\/95,
+html[data-theme="light"] .bg-slate-950\/90,
 html[data-theme="light"] .bg-slate-950\/85,
 html[data-theme="light"] .bg-slate-950\/80,
+html[data-theme="light"] .bg-slate-950\/75,
 html[data-theme="light"] .bg-slate-950\/70,
 html[data-theme="light"] .bg-slate-950\/60,
 html[data-theme="light"] .bg-slate-950\/40,
-html[data-theme="light"] .bg-slate-950\/35 {
+html[data-theme="light"] .bg-slate-950\/35,
+html[data-theme="light"] .bg-slate-950\/30 {
   background-color: #f3f1eb !important;
-  border-color: rgba(203, 190, 164, 0.6) !important;
+  border-color: rgba(196, 178, 142, 0.72) !important;
   color: #0f172a;
+}
+
+/* Modal backdrops MUST come after .bg-slate-950/* so scrim stays dark translucent & modal card stays crisp white */
+html[data-theme="light"] [role="dialog"] {
+  background-color: rgba(15, 23, 42, 0.55) !important;
+}
+html[data-theme="light"] [role="dialog"] > div {
+  background-color: #ffffff !important;
+  border-color: rgba(148, 163, 184, 0.6) !important;
+  color: #0f172a;
+}
+html[data-theme="light"] button[data-testid="btn-start-online-game"]:disabled {
+  background: #e7e5dd !important;
+  color: #475569 !important;
+  border: 1px solid rgba(180, 170, 150, 0.65);
 }
 
 html[data-theme="light"] .bg-slate-800,
@@ -437,6 +499,9 @@ html[data-theme="light"] .premium-card .text-white,
 html[data-theme="light"] .premium-card-back,
 html[data-theme="light"] .premium-card-back span,
 html[data-theme="light"] [data-testid^="opponent-grid-"] .text-white,
+html[data-theme="light"] [data-testid="magic-action-guide"],
+html[data-theme="light"] [data-testid="magic-action-guide"] span,
+html[data-theme="light"] [data-testid="final-turn-banner"],
 html[data-theme="light"] .bg-indigo-500,
 html[data-theme="light"] .bg-indigo-700,
 html[data-theme="light"] .bg-violet-500,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DisplayNameSchema, PlayerIntentSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
 
-export const MAX_WIRE_PAYLOAD_BYTES = 32_768;
+export const MAX_WIRE_PAYLOAD_BYTES = 62_000;
 
 export const ReactionIdSchema = z.enum(['fire', 'devil', 'cry', 'gg', 'ice', 'bolt']);
 export type ReactionId = z.infer<typeof ReactionIdSchema>;
@@ -14,12 +14,24 @@ export const ChatTextSchema = z
   .max(160, 'Message must be 160 characters or fewer')
   .refine((val) => !/[\u0000-\u001F\u007F]/.test(val), 'Invalid control characters');
 
+export const VoiceDataUrlSchema = z
+  .string()
+  .min(32)
+  .max(52_000)
+  .regex(
+    /^data:audio\/[a-zA-Z0-9.+-]+(?:;[^,]*)?;base64,[A-Za-z0-9+/=]+$/,
+    'Invalid encoded audio clip',
+  );
+
 export interface ChatMessage {
   id: string;
   senderId: string;
   senderName: string;
   text: string;
   timestamp: number;
+  audioDataUrl?: string;
+  durationMs?: number;
+  reactionId?: ReactionId;
 }
 
 export interface ReactionBroadcast {
@@ -46,6 +58,11 @@ export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('REACTION_SEND'),
     reactionId: ReactionIdSchema,
+  }),
+  z.object({
+    type: z.literal('VOICE_SEND'),
+    audioDataUrl: VoiceDataUrlSchema,
+    durationMs: z.number().int().min(150).max(8000),
   }),
 ]);
 
