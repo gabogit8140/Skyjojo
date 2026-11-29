@@ -8,7 +8,6 @@ import {
   MessageCircle,
   Play,
   QrCode,
-  Radio,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -33,10 +32,12 @@ import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ChatDrawer } from '../game/ChatDrawer';
 import { TelescripteurBar } from '../game/TelescripteurBar';
+import { VoiceRecorderButton } from '../game/VoiceRecorderButton';
 
 interface LobbyScreenProps {
   roomCode: string;
   passphrase: string;
+  roomName: string;
   inviteUrl: string;
   isHost: boolean;
   roomLocked: boolean;
@@ -64,6 +65,7 @@ interface LobbyScreenProps {
 export function LobbyScreen({
   roomCode,
   passphrase,
+  roomName,
   inviteUrl,
   isHost,
   roomLocked,
@@ -152,19 +154,9 @@ export function LobbyScreen({
           <div className="hidden sm:block px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-emerald-300">
             {roomCode}
           </div>
-          <button
-            type="button"
-            onClick={onToggleTicker}
-            aria-label={lang === 'fr' ? 'Téléscripteur' : 'Live Ticker'}
-            data-testid="btn-toggle-lobby-ticker"
-            className={`min-w-[42px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
-              tickerEnabled
-                ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-sm'
-                : 'bg-slate-900 border-slate-700 text-slate-300'
-            }`}
-          >
-            <Radio className="w-4 h-4" />
-          </button>
+          <div className="hidden lg:inline-flex">
+            <VoiceRecorderButton onSendVoice={onSendVoice} compact testId="btn-lobby-voice-desktop" />
+          </div>
           <button
             type="button"
             onClick={() => setChatOpen(true)}
@@ -190,25 +182,17 @@ export function LobbyScreen({
         </div>
       </header>
 
-      {tickerEnabled && (
-        <TelescripteurBar
-          messages={chatMessages}
-          playingClipId={playingClipId}
-          onPlayClip={onPlayClip}
-          onSendMessage={onSendChat}
-          onSendReaction={onSendReaction}
-          onSendVoice={onSendVoice}
-          onOpenFullChat={() => setChatOpen(true)}
-        />
-      )}
-
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3">
         <div className="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <div className="space-y-3">
             <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4" /> {t.lobby.encryptedInvite}
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  data-testid="lobby-room-name"
+                  className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 truncate"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{roomName || t.lobby.encryptedInvite}</span>
                 </span>
                 {isHost && (
                   <button
@@ -497,7 +481,18 @@ export function LobbyScreen({
         </div>
       </div>
 
-      <footer className="px-3 sm:px-5 py-2.5 border-t border-slate-800/80 bg-slate-950/60 shrink-0">
+      <footer className="px-3 sm:px-5 py-2 border-t border-slate-800/80 bg-slate-950/60 shrink-0 space-y-2">
+        <TelescripteurBar
+          messages={chatMessages}
+          unreadCount={unreadCount}
+          tickerEnabled={tickerEnabled}
+          playingClipId={playingClipId}
+          onToggleTicker={onToggleTicker}
+          onPlayClip={onPlayClip}
+          onSendReaction={onSendReaction}
+          onSendVoice={onSendVoice}
+          onOpenFullChat={() => setChatOpen(true)}
+        />
         <div className="max-w-md mx-auto">
           {isHost ? (
             <button

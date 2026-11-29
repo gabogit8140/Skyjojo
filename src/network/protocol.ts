@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DisplayNameSchema, PlayerIntentSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
 
-export const MAX_WIRE_PAYLOAD_BYTES = 62_000;
+export const MAX_WIRE_PAYLOAD_BYTES = 110_000;
 
 export const ReactionIdSchema = z.enum(['fire', 'devil', 'cry', 'gg', 'ice', 'bolt']);
 export type ReactionId = z.infer<typeof ReactionIdSchema>;
@@ -17,7 +17,7 @@ export const ChatTextSchema = z
 export const VoiceDataUrlSchema = z
   .string()
   .min(32)
-  .max(52_000)
+  .max(98_000)
   .regex(
     /^data:audio\/[a-zA-Z0-9.+-]+(?:;[^,]*)?;base64,[A-Za-z0-9+/=]+$/,
     'Invalid encoded audio clip',
@@ -69,8 +69,8 @@ export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
 export type ClientToHostMessage = z.infer<typeof ClientToHostMessageSchema>;
 
 export type HostToClientMessage =
-  | { type: 'JOIN_PENDING'; hostName: string }
-  | { type: 'JOIN_APPROVED'; playerId: string; roomLocked: boolean }
+  | { type: 'JOIN_PENDING'; hostName: string; roomName?: string }
+  | { type: 'JOIN_APPROVED'; playerId: string; roomLocked: boolean; roomName?: string }
   | { type: 'JOIN_REJECTED'; reason: string }
   | { type: 'KICKED'; reason: string }
   | { type: 'STATE_SYNC'; view: PlayerViewState }

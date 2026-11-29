@@ -4,6 +4,7 @@ import {
   DisplayNameSchema,
   PassphraseSchema,
   RoomCodeSchema,
+  RoomNameSchema,
 } from '../../engine/schemas';
 import { BLITZ_RULES, DEFAULT_RULES, type RuleConfig } from '../../engine/types';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -24,15 +25,26 @@ interface HomeScreenProps {
   savedMatch: SavedMatch | null;
   savedRooms: SavedRoom[];
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
-  onCreateOnline: (hostName: string, rules: RuleConfig) => void;
-  onJoinOnline: (guestName: string, roomCode: string, passphrase: string) => void;
+  onCreateOnline: (hostName: string, rules: RuleConfig, roomName?: string) => void;
+  onJoinOnline: (
+    guestName: string,
+    roomCode: string,
+    passphrase: string,
+    roomName?: string,
+  ) => void;
   onStartLocal: (playerNames: string[], rules: RuleConfig) => void;
   onStartSoloBots: (playerName: string, botCount: number, rules: RuleConfig) => void;
   onResumeSaved: () => void;
   onDeleteSaved: () => void;
   onReopenSavedRoom: (room: SavedRoom, customName?: string) => void;
+  onRenameSavedRoom: (roomCode: string, newName: string) => void;
   onDeleteSavedRoom: (roomCode: string) => void;
-  onNotifyRoom: (roomCode: string, passphrase: string, senderName?: string) => Promise<void>;
+  onNotifyRoom: (
+    roomCode: string,
+    passphrase: string,
+    senderName?: string,
+    roomName?: string,
+  ) => Promise<void>;
   onDismissPing: () => void;
 }
 
@@ -50,6 +62,7 @@ export function HomeScreen({
   onResumeSaved,
   onDeleteSaved,
   onReopenSavedRoom,
+  onRenameSavedRoom,
   onDeleteSavedRoom,
   onNotifyRoom,
   onDismissPing,
@@ -57,6 +70,7 @@ export function HomeScreen({
   const { lang, t } = useI18n();
   const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : 'create');
   const [name, setName] = useState<string>('');
+  const [roomName, setRoomName] = useState<string>(initialInvite?.roomName ?? '');
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
   const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
   const [localNames, setLocalNames] = useState<string[]>(['Player 1', 'Player 2']);
@@ -75,10 +89,11 @@ export function HomeScreen({
     if (parsedInvite) {
       setRoomCode(parsedInvite.roomCode);
       setPassphrase(parsedInvite.passphrase);
+      if (parsedInvite.roomName) setRoomName(parsedInvite.roomName);
       setQrScannedBanner(
         lang === 'fr'
-          ? `Salon ${parsedInvite.roomCode} détecté !`
-          : `Room ${parsedInvite.roomCode} detected!`,
+          ? `Salon ${parsedInvite.roomName || parsedInvite.roomCode} détecté !`
+          : `Room ${parsedInvite.roomName || parsedInvite.roomCode} detected!`,
       );
       return;
     }
@@ -93,10 +108,14 @@ export function HomeScreen({
       return;
     }
     setFormError(null);
+    const fallbackRoomName =
+      lang === 'fr' ? `Salon de ${parsed.data}` : `${parsed.data}'s Room`;
+    const validRoomName = RoomNameSchema.safeParse(roomName);
+    const chosenRoomName = validRoomName.success ? validRoomName.data : fallbackRoomName;
     const rules: RuleConfig = localBlitz
       ? { ...BLITZ_RULES, specialCards: localSpecialCards, rowClear: localRowClear }
       : { ...DEFAULT_RULES, specialCards: localSpecialCards, rowClear: localRowClear };
-    onCreateOnline(parsed.data, rules);
+    onCreateOnline(parsed.data, rules, chosenRoomName);
   };
 
   const handleJoin = (e: React.FormEvent) => {
@@ -117,7 +136,7 @@ export function HomeScreen({
       return;
     }
     setFormError(null);
-    onJoinOnline(n.data, c.data, p.data);
+    onJoinOnline(n.data, c.data, p.data, roomName.trim() || undefined);
   };
 
   const handleLocal = (e: React.FormEvent) => {
@@ -171,6 +190,7 @@ export function HomeScreen({
             incomingPing={incomingPing}
             currentDisplayName={name}
             onReopenRoom={(room) => onReopenSavedRoom(room, name)}
+            onRenameRoom={onRenameSavedRoom}
             onDeleteRoom={onDeleteSavedRoom}
             onNotifyRoom={onNotifyRoom}
             onDismissPing={onDismissPing}
@@ -261,20 +281,36 @@ export function HomeScreen({
           <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-3.5 sm:p-5 shadow-2xl">
             {tab === 'create' && (
               <form onSubmit={handleCreate} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                    {t.home.displayName}
-                  </label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t.home.hostPlaceholder}
-                    maxLength={20}
-                    autoComplete="nickname"
-                    data-testid="input-host-name"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                      {t.home.displayName}
+                    </label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t.home.hostPlaceholder}
+                      maxLength={20}
+                      autoComplete="nickname"
+                      data-testid="input-host-name"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                      {lang === 'fr' ? 'Nom du salon (pour le retrouver)' : 'Room Name (to recall later)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={roomName}
+                      onChange={(e) => setRoomName(e.target.value)}
+                      placeholder={lang === 'fr' ? 'ex. Famille, Vendredi...' : 'e.g. Family, Friday Crew'}
+                      maxLength={32}
+                      data-testid="input-room-name"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
                 </div>
 
                 {/* Classic vs Magic Cards explicit 2-button selector */}

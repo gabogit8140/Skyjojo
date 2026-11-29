@@ -6,7 +6,6 @@ import {
   Eye,
   Lightbulb,
   MessageCircle,
-  Radio,
   Settings,
   Shield,
   SkipForward,
@@ -369,25 +368,13 @@ export function GameTable({
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onToggleTicker}
-            aria-label={lang === 'fr' ? 'Téléscripteur' : 'Live Ticker'}
-            data-testid="btn-toggle-ticker"
-            className={`min-w-[40px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
-              tickerEnabled
-                ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-sm'
-                : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-400/60'
-            }`}
-          >
-            <Radio className="w-4 h-4" />
-          </button>
+          {/* Compact Chat button only on ultra-short iPhone landscape (where bottom thumb dock hides) */}
           <button
             type="button"
             onClick={() => setChatOpen(true)}
             aria-label={t.game.chatTitle}
-            data-testid="btn-open-chat"
-            className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-400/60 flex items-center justify-center text-slate-200"
+            data-testid="btn-header-chat-landscape"
+            className="hidden [@media(max-height:460px)_and_(orientation:landscape)]:flex relative min-w-[40px] min-h-[40px] rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-400/60 items-center justify-center text-slate-200"
           >
             <MessageCircle className="w-4 h-4" />
             {unreadCount > 0 && (
@@ -407,19 +394,6 @@ export function GameTable({
           </button>
         </div>
       </header>
-
-      {/* Always-Visible Casino Téléscripteur Live Bar (toggleable anytime!) */}
-      {tickerEnabled && (
-        <TelescripteurBar
-          messages={chatMessages}
-          playingClipId={playingClipId}
-          onPlayClip={onPlayClip}
-          onSendMessage={onSendChat}
-          onSendReaction={onSendReaction}
-          onSendVoice={onSendVoice}
-          onOpenFullChat={() => setChatOpen(true)}
-        />
-      )}
 
       {/* Main Full-Screen Tabletop */}
       <main className="flex-1 min-h-0 flex flex-col px-3 sm:px-5 py-1.5 iphone-landscape-main gap-1.5 overflow-hidden">
@@ -466,9 +440,9 @@ export function GameTable({
             </div>
           )}
 
-        {/* Full-Height Playable Center: Piles + Fluid 4x3 Grid + Widescreen Sidebar (MacBook Air & iPad Pro Landscape) */}
-        <div className="flex-1 min-h-0 w-full max-w-[1400px] mx-auto flex flex-col xl:flex-row iphone-landscape-row items-center xl:items-stretch justify-center gap-3 xl:gap-6">
-          <div className="iphone-landscape-left flex flex-col items-center justify-center gap-2.5 shrink-0">
+        {/* Full-Height Playable Center: Piles + Fluid 4x3 Grid + Right-Hand Salon Sidebar on iPad Landscape & MacBook (lg:) */}
+        <div className="flex-1 min-h-0 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row iphone-landscape-row items-center lg:items-stretch justify-center gap-2.5 lg:gap-5">
+          <div className="iphone-landscape-left flex flex-col items-center justify-center gap-2 shrink-0">
             <TableCenterPiles
               deckCount={view.deckCount}
               discardTop={view.discardTop}
@@ -479,7 +453,7 @@ export function GameTable({
               onDrawDiscard={() => onIntent({ type: 'DRAW_DISCARD' })}
             />
             {/* On landscape/widescreen, place context action button right under the piles */}
-            <div className="hidden xl:flex [@media(max-height:460px)_and_(orientation:landscape)]:flex">
+            <div className="hidden lg:flex [@media(max-height:460px)_and_(orientation:landscape)]:flex">
               {actionButtons}
             </div>
           </div>
@@ -508,13 +482,18 @@ export function GameTable({
           <DesktopSidebar
             view={view}
             activePlayerId={activePlayer?.id ?? null}
+            messages={chatMessages}
+            playingClipId={playingClipId}
+            onPlayClip={onPlayClip}
+            onSendMessage={onSendChat}
             onSendReaction={onSendReaction}
+            onSendVoice={onSendVoice}
           />
         </div>
 
-        {/* Bottom Dock (Portrait Phones & iPad Pro Portrait): Action Button + Optional Helper Tip */}
+        {/* Bottom Thumb-Zone Dock on Vertical iPhone & Portrait iPad (< lg): Action Button + Helper Tip + Téléscripteur & Vocal Bar */}
         <div className="flex flex-col items-center gap-1.5 shrink-0 iphone-landscape-hide">
-          <div className="xl:hidden">{actionButtons}</div>
+          <div className="lg:hidden">{actionButtons}</div>
           {helperEnabled && (
             <div
               data-testid="helper-tip-bar"
@@ -524,6 +503,17 @@ export function GameTable({
               <span className="line-clamp-2">{helperTip}</span>
             </div>
           )}
+          <TelescripteurBar
+            messages={chatMessages}
+            unreadCount={unreadCount}
+            tickerEnabled={tickerEnabled}
+            playingClipId={playingClipId}
+            onToggleTicker={onToggleTicker}
+            onPlayClip={onPlayClip}
+            onSendReaction={onSendReaction}
+            onSendVoice={onSendVoice}
+            onOpenFullChat={() => setChatOpen(true)}
+          />
         </div>
       </main>
 

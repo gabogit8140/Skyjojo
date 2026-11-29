@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { playBragStinger, playVoiceClip } from '../audio/voiceBrag';
+import {
+  installGlobalAudioUnlock,
+  playBragStinger,
+  playVoiceClip,
+} from '../audio/voiceBrag';
 import { computeBotIntent } from '../engine/bot';
 import {
   applyIntent,
@@ -44,6 +48,7 @@ import {
 import {
   loadSavedRooms,
   removeSavedRoom,
+  renameSavedRoom as persistRenameSavedRoom,
   upsertSavedRoom,
   type SavedRoom,
 } from '../storage/savedRooms';
@@ -63,6 +68,7 @@ export interface GameSessionState {
   statusMessage: string | null;
   roomCode: string;
   passphrase: string;
+  roomName: string;
   inviteUrl: string;
   selfPlayerId: string;
   isHost: boolean;
@@ -97,6 +103,7 @@ export function useGameSession() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [roomCode, setRoomCode] = useState<string>('');
   const [passphrase, setPassphrase] = useState<string>('');
+  const [roomName, setRoomName] = useState<string>('');
   const [selfPlayerId, setSelfPlayerId] = useState<string>('');
   const [roomLocked, setRoomLocked] = useState<boolean>(false);
   const [pendingPeers, setPendingPeers] = useState<PendingPeer[]>([]);
@@ -127,7 +134,11 @@ export function useGameSession() {
   const joinRetryTimerRef = useRef<number | null>(null);
   const localAudioStreamRef = useRef<MediaStream | null>(null);
   const peerAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
-  const roomCredsRef = useRef<{ code: string; pass: string }>({ code: '', pass: '' });
+  const roomCredsRef = useRef<{ code: string; pass: string; name: string }>({
+    code: '',
+    pass: '',
+    name: '',
+  });
   const admissionRef = useRef<AdmissionController>(new AdmissionController(8));
   const canonicalRef = useRef<GameState | null>(null);
   const selfNameRef = useRef<string>('Host');
@@ -195,6 +206,7 @@ export function useGameSession() {
           upsertSavedRoom({
             roomCode: roomCredsRef.current.code,
             passphrase: roomCredsRef.current.pass,
+            roomName: roomCredsRef.current.name || undefined,
             role: 'host',
             selfName: selfNameRef.current,
             memberNames: nextState.players.filter((p) => !p.isBot).map((p) => p.name),
@@ -265,6 +277,7 @@ export function useGameSession() {
     setStatusMessage(null);
     setRoomCode('');
     setPassphrase('');
+    setRoomName('');
     setPendingPeers([]);
     setRoomLocked(false);
     setView(null);
@@ -275,6 +288,7 @@ export function useGameSession() {
   }, [stopLocalAudio]);
 
   useEffect(() => {
+    installGlobalAudioUnlock();
     return () => {
       p2pRef.current?.leave();
     };
@@ -286,19 +300,22 @@ export function useGameSession() {
       customCode?: string,
       customPass?: string,
       initialRules: RuleConfig = DEFAULT_RULES,
+      customRoomName?: string,
     ) => {
       disconnect();
-      const code = (customCode?.trim().toUpperCase() || generateRoomCode());
-      const pass = (customPass?.trim() || generatePassphrase());
+      const code = customCode?.trim().toUpperCase() || generateRoomCode();
+      const pass = customPass?.trim() || generatePassphrase();
+      const label = customRoomName?.trim() || `${hostName}'s Room`;
       const hostId = `host-${clientIdRef.current.slice(0, 10)}`;
 
       selfNameRef.current = hostName;
       selfIdRef.current = hostId;
-      roomCredsRef.current = { code, pass };
+      roomCredsRef.current = { code, pass, name: label };
       setSavedRooms(
         upsertSavedRoom({
           roomCode: code,
           passphrase: pass,
+          roomName: label,
           role: 'host',
           selfName: hostName,
           memberNames: [hostName],
@@ -307,6 +324,7 @@ export function useGameSession() {
       setSelfPlayerId(hostId);
       setRoomCode(code);
       setPassphrase(pass);
+      setRoomName(label);
       setMode('online-host');
       setStatus('connecting');
 
@@ -365,6 +383,7 @@ export function useGameSession() {
                 type: 'JOIN_APPROVED',
                 playerId: decision.entry.playerId,
                 roomLocked: admission.isLocked(),
+                roomName: roomCredsRef.current.name || undefined,
               });
               if (canonicalRef.current) {
                 p2pRef.current?.sendToPeer(peerId, {
@@ -380,6 +399,7 @@ export function useGameSession() {
             p2pRef.current?.sendToPeer(peerId, {
               type: 'JOIN_PENDING',
               hostName: selfNameRef.current,
+              roomName: roomCredsRef.current.name || undefined,
             });
             return;
           }
@@ -491,14 +511,16 @@ export function useGameSession() {
   );
 
   const joinOnlineRoom = useCallback(
-    async (guestName: string, code: string, pass: string) => {
+    async (guestName: string, code: string, pass: string, initialRoomName?: string) => {
       disconnect();
       const normalizedCode = code.trim().toUpperCase();
       const normalizedPass = pass.trim();
+      const cleanInitialName = initialRoomName?.trim() || '';
       selfNameRef.current = guestName;
-      roomCredsRef.current = { code: normalizedCode, pass: normalizedPass };
+      roomCredsRef.current = { code: normalizedCode, pass: normalizedPass, name: cleanInitialName };
       setRoomCode(normalizedCode);
       setPassphrase(normalizedPass);
+      setRoomName(cleanInitialName);
       setMode('online-guest');
       setStatus('connecting');
       setStatusMessage(null);
@@ -545,12 +567,20 @@ export function useGameSession() {
             case 'JOIN_PENDING':
               handshakeResolved = true;
               clearRetry();
+              if (msg.roomName) {
+                roomCredsRef.current.name = msg.roomName;
+                setRoomName(msg.roomName);
+              }
               setStatus('waiting-approval');
               setStatusMessage(msg.hostName);
               break;
             case 'JOIN_APPROVED':
               handshakeResolved = true;
               clearRetry();
+              if (msg.roomName) {
+                roomCredsRef.current.name = msg.roomName;
+                setRoomName(msg.roomName);
+              }
               selfIdRef.current = msg.playerId;
               setSelfPlayerId(msg.playerId);
               setRoomLocked(msg.roomLocked);
@@ -577,6 +607,7 @@ export function useGameSession() {
                 upsertSavedRoom({
                   roomCode: normalizedCode,
                   passphrase: normalizedPass,
+                  roomName: roomCredsRef.current.name || undefined,
                   role: 'guest',
                   selfName: guestName,
                   memberNames: msg.view.players.map((p) => p.name),
@@ -653,6 +684,7 @@ export function useGameSession() {
         type: 'JOIN_APPROVED',
         playerId: approved.playerId,
         roomLocked: admissionRef.current.isLocked(),
+        roomName: roomCredsRef.current.name || undefined,
       });
       broadcastHostState(nextState);
     },
@@ -1147,24 +1179,44 @@ export function useGameSession() {
     setSavedRooms(removeSavedRoom(code));
   }, []);
 
+  const renameSavedRoom = useCallback((code: string, newName: string) => {
+    setSavedRooms(persistRenameSavedRoom(code, newName));
+    if (roomCredsRef.current.code === code.trim().toUpperCase()) {
+      roomCredsRef.current.name = newName.trim();
+      setRoomName(newName.trim());
+    }
+  }, []);
+
   const reopenSavedRoom = useCallback(
     async (room: SavedRoom, customName?: string) => {
       const displayName = (customName?.trim() || room.selfName || 'Player').slice(0, 20);
       setIncomingPing(null);
       if (room.role === 'host') {
-        await createOnlineRoom(displayName, room.roomCode, room.passphrase);
-        void sendRoomWakePing(room.roomCode, room.passphrase, displayName);
+        await createOnlineRoom(
+          displayName,
+          room.roomCode,
+          room.passphrase,
+          DEFAULT_RULES,
+          room.roomName,
+        );
+        void sendRoomWakePing(room.roomCode, room.passphrase, displayName, room.roomName);
       } else {
-        await joinOnlineRoom(displayName, room.roomCode, room.passphrase);
+        await joinOnlineRoom(displayName, room.roomCode, room.passphrase, room.roomName);
       }
     },
     [createOnlineRoom, joinOnlineRoom],
   );
 
   const notifyRoomFriends = useCallback(
-    async (targetCode: string, targetPass: string, senderName?: string) => {
+    async (
+      targetCode: string,
+      targetPass: string,
+      senderName?: string,
+      targetRoomName?: string,
+    ) => {
       const who = (senderName?.trim() || selfNameRef.current || 'Host').slice(0, 20);
-      await sendRoomWakePing(targetCode, targetPass, who);
+      const label = targetRoomName?.trim() || roomCredsRef.current.name || undefined;
+      await sendRoomWakePing(targetCode, targetPass, who, label);
     },
     [],
   );
@@ -1229,7 +1281,7 @@ export function useGameSession() {
   }, [broadcastHostState, createOnlineRoom, disconnect]);
 
   const inviteUrl =
-    roomCode && passphrase ? buildInviteUrl(roomCode, passphrase) : '';
+    roomCode && passphrase ? buildInviteUrl(roomCode, passphrase, roomName) : '';
 
   const initialInvite = parseInviteHash(
     typeof window !== 'undefined' ? window.location.hash : '',
@@ -1242,6 +1294,7 @@ export function useGameSession() {
       statusMessage,
       roomCode,
       passphrase,
+      roomName,
       inviteUrl,
       selfPlayerId,
       isHost: mode === 'online-host' || mode === 'local',
@@ -1271,6 +1324,7 @@ export function useGameSession() {
       resumeSavedMatch,
       deleteSavedMatch,
       reopenSavedRoom,
+      renameSavedRoom,
       deleteSavedRoom,
       notifyRoomFriends,
       dismissIncomingPing,

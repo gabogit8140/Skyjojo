@@ -11,6 +11,14 @@ export const DisplayNameSchema = z
   .refine((val) => !/[<>]/.test(val), 'Invalid characters in name')
   .refine((val) => SAFE_NAME_REGEX.test(val), 'Use letters, numbers, spaces, or . _ -');
 
+export const RoomNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Room name is required')
+  .max(32, 'Room name must be 32 characters or fewer')
+  .refine((val) => !/[<>]/.test(val), 'Invalid characters in room name')
+  .refine((val) => !/[\u0000-\u001F\u007F]/.test(val), 'Invalid control characters');
+
 export const RoomCodeSchema = z
   .string()
   .trim()

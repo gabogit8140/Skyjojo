@@ -1,6 +1,6 @@
 import mqtt, { type MqttClient } from 'mqtt';
 import { z } from 'zod';
-import { DisplayNameSchema, RoomCodeSchema } from '../engine/schemas';
+import { DisplayNameSchema, RoomCodeSchema, RoomNameSchema } from '../engine/schemas';
 import type { SavedRoom } from '../storage/savedRooms';
 import {
   decryptRoomPayload,
@@ -20,6 +20,7 @@ const WakePingSchema = z.object({
   id: z.string().min(4).max(32),
   type: z.literal('WAKE_PING'),
   roomCode: RoomCodeSchema,
+  roomName: RoomNameSchema.optional(),
   senderName: DisplayNameSchema,
   sentAt: z.number(),
 });
@@ -34,16 +35,21 @@ export async function sendRoomWakePing(
   roomCode: string,
   passphrase: string,
   senderName: string,
+  roomName?: string,
 ): Promise<void> {
   const [roomTopic, aesKey] = await Promise.all([
     deriveRoomTopic(roomCode, passphrase),
     deriveRoomAesKey(roomCode, passphrase),
   ]);
   const wakeTopic = `skyjojo/v3/${roomTopic}/wake`;
+  const cleanRoomName = roomName?.trim();
   const payload: RoomWakePing = {
     id: generateClientId().slice(0, 14),
     type: 'WAKE_PING',
     roomCode: roomCode.trim().toUpperCase(),
+    ...(cleanRoomName && RoomNameSchema.safeParse(cleanRoomName).success
+      ? { roomName: cleanRoomName }
+      : {}),
     senderName: senderName.trim(),
     sentAt: Date.now(),
   };

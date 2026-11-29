@@ -20,11 +20,11 @@ function SkyjojoShell() {
           savedMatch={state.savedMatch}
           savedRooms={state.savedRooms}
           incomingPing={state.incomingPing}
-          onCreateOnline={(hostName, rules) =>
-            void actions.createOnlineRoom(hostName, undefined, undefined, rules)
+          onCreateOnline={(hostName, rules, roomName) =>
+            void actions.createOnlineRoom(hostName, undefined, undefined, rules, roomName)
           }
-          onJoinOnline={(guestName, code, pass) =>
-            void actions.joinOnlineRoom(guestName, code, pass)
+          onJoinOnline={(guestName, code, pass, roomName) =>
+            void actions.joinOnlineRoom(guestName, code, pass, roomName)
           }
           onStartLocal={actions.startLocalGame}
           onStartSoloBots={actions.startSoloVsBots}
@@ -33,6 +33,7 @@ function SkyjojoShell() {
           onReopenSavedRoom={(room, displayName) =>
             void actions.reopenSavedRoom(room, displayName)
           }
+          onRenameSavedRoom={actions.renameSavedRoom}
           onDeleteSavedRoom={actions.deleteSavedRoom}
           onNotifyRoom={actions.notifyRoomFriends}
           onDismissPing={actions.dismissIncomingPing}
@@ -99,6 +100,7 @@ function SkyjojoShell() {
         <LobbyScreen
           roomCode={state.roomCode}
           passphrase={state.passphrase}
+          roomName={state.roomName}
           inviteUrl={state.inviteUrl}
           isHost={state.isHost}
           roomLocked={state.roomLocked}
@@ -113,7 +115,12 @@ function SkyjojoShell() {
           onSendReaction={actions.sendReaction}
           onSendVoice={actions.sendVoiceMessage}
           onNotifyFriends={() =>
-            void actions.notifyRoomFriends(state.roomCode, state.passphrase)
+            void actions.notifyRoomFriends(
+              state.roomCode,
+              state.passphrase,
+              undefined,
+              state.roomName,
+            )
           }
           onApprove={actions.approvePendingPeer}
           onReject={actions.rejectPendingPeer}

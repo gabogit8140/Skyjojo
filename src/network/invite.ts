@@ -1,19 +1,28 @@
-import { PassphraseSchema, RoomCodeSchema } from '../engine/schemas';
+import { PassphraseSchema, RoomCodeSchema, RoomNameSchema } from '../engine/schemas';
 
 export interface InvitePayload {
   roomCode: string;
   passphrase: string;
+  roomName?: string;
 }
 
 /**
  * Builds a shareable invite link storing room credentials strictly in the URL
  * `#fragment` so they are never transmitted to static hosting servers.
  */
-export function buildInviteUrl(roomCode: string, passphrase: string): string {
+export function buildInviteUrl(
+  roomCode: string,
+  passphrase: string,
+  roomName?: string,
+): string {
   const base = `${window.location.origin}${window.location.pathname}`;
   const params = new URLSearchParams();
   params.set('join', roomCode.trim().toUpperCase());
   params.set('k', passphrase.trim());
+  const cleanName = roomName?.trim();
+  if (cleanName && RoomNameSchema.safeParse(cleanName).success) {
+    params.set('n', cleanName);
+  }
   return `${base}#${params.toString()}`;
 }
 
@@ -58,9 +67,13 @@ export function parseAnyInviteInput(raw: string): InvitePayload | null {
   const keyResult = PassphraseSchema.safeParse(rawKey);
   if (!codeResult.success || !keyResult.success) return null;
 
+  const rawName = candidateParams.get('n')?.trim();
+  const nameResult = rawName ? RoomNameSchema.safeParse(rawName) : null;
+
   return {
     roomCode: codeResult.data,
     passphrase: keyResult.data,
+    ...(nameResult?.success ? { roomName: nameResult.data } : {}),
   };
 }
 

@@ -2,10 +2,26 @@ const VOICE_MUTE_KEY = 'skyjojo-voice-muted';
 const MAX_CLIP_MS = 5000;
 
 let sharedAudioCtx: AudioContext | null = null;
-let currentAudioEl: HTMLAudioElement | null = null;
+let activeSourceNode: AudioBufferSourceNode | null = null;
+let fallbackAudioEl: HTMLAudioElement | null = null;
+let unlockInstalled = false;
 
-function getAudioCtx(): AudioContext | null {
+function configureIosPlaybackSession(): void {
+  if (typeof navigator === 'undefined') return;
+  // iOS 17+ WebKit AudioSession API: 'playback' plays voice notes even when the iPhone hardware Silent switch is ON!
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  if (nav.audioSession) {
+    try {
+      nav.audioSession.type = 'playback';
+    } catch {
+      // Ignore if unsupported
+    }
+  }
+}
+
+function getUnlockedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
+  configureIosPlaybackSession();
   if (!sharedAudioCtx) {
     const Ctor =
       window.AudioContext ||
@@ -17,6 +33,39 @@ function getAudioCtx(): AudioContext | null {
     void sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
+}
+
+/**
+ * Installs a one-time global gesture listener so the shared Web Audio context
+ * is unlocked on the user's very first tap/click anywhere in the app.
+ */
+export function installGlobalAudioUnlock(): void {
+  if (unlockInstalled || typeof window === 'undefined') return;
+  unlockInstalled = true;
+
+  const unlock = () => {
+    const ctx = getUnlockedAudioContext();
+    if (ctx && ctx.state === 'running') {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchend', unlock);
+      window.removeEventListener('keydown', unlock);
+    } else if (ctx) {
+      // Play a 1-sample silent buffer to unlock iOS WebKit audio hardware
+      try {
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchend', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
 }
 
 export function isVoiceMuted(): boolean {
@@ -35,15 +84,29 @@ export function setVoiceMuted(muted: boolean): void {
   } catch {
     // Ignore storage errors
   }
-  if (muted && currentAudioEl) {
-    currentAudioEl.pause();
-    currentAudioEl = null;
+  if (muted) {
+    stopActiveVoicePlayback();
+  }
+}
+
+export function stopActiveVoicePlayback(): void {
+  if (activeSourceNode) {
+    try {
+      activeSourceNode.stop();
+    } catch {
+      // Ignore
+    }
+    activeSourceNode = null;
+  }
+  if (fallbackAudioEl) {
+    fallbackAudioEl.pause();
+    fallbackAudioEl = null;
   }
 }
 
 export function playWalkieChirp(rising = true): void {
   if (isVoiceMuted()) return;
-  const ctx = getAudioCtx();
+  const ctx = getUnlockedAudioContext();
   if (!ctx) return;
 
   const freqs = rising ? [660, 920] : [860, 620];
@@ -54,18 +117,18 @@ export function playWalkieChirp(rising = true): void {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(f, start);
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.06, start + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.09, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(start);
-    osc.stop(start + 0.06);
+    osc.stop(start + 0.065);
   });
 }
 
 export function playBragStinger(reactionId: string): void {
   if (isVoiceMuted()) return;
-  const ctx = getAudioCtx();
+  const ctx = getUnlockedAudioContext();
   if (!ctx) return;
 
   const patterns: Record<string, number[]> = {
@@ -84,7 +147,7 @@ export function playBragStinger(reactionId: string): void {
     osc.type = reactionId === 'devil' ? 'sawtooth' : 'triangle';
     osc.frequency.setValueAtTime(freq, start);
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.065, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.08, start + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -93,6 +156,30 @@ export function playBragStinger(reactionId: string): void {
   });
 }
 
+function dataUrlToArrayBuffer(dataUrl: string): { buffer: ArrayBuffer; mime: string } | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx <= 0) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const mimeMatch = header.match(/^data:([^;]+)/);
+    const mime = mimeMatch?.[1] ?? 'audio/mp4';
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return { buffer: bytes.buffer, mime };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decodes and plays a voice brag through the unlocked Web Audio API (`GainNode` 1.7x boost
+ * + DynamicsCompressor so quiet phone microphones sound loud, punchy, and clear on iOS/Android/Desktop),
+ * with Blob URL `<audio>` fallback if `decodeAudioData` rejects a codec.
+ */
 export function playVoiceClip(
   audioDataUrl: string,
   forceEvenIfMuted = false,
@@ -102,28 +189,84 @@ export function playVoiceClip(
     onDone?.();
     return;
   }
-  try {
-    if (currentAudioEl) {
-      currentAudioEl.pause();
-      currentAudioEl = null;
-    }
-    const audio = new Audio(audioDataUrl);
-    audio.setAttribute('playsinline', 'true');
-    currentAudioEl = audio;
-    audio.onended = () => {
-      if (currentAudioEl === audio) currentAudioEl = null;
-      onDone?.();
-    };
-    audio.onerror = () => {
-      if (currentAudioEl === audio) currentAudioEl = null;
-      onDone?.();
-    };
-    void audio.play().catch(() => {
-      onDone?.();
-    });
-  } catch {
+
+  stopActiveVoicePlayback();
+  const parsed = dataUrlToArrayBuffer(audioDataUrl);
+  if (!parsed) {
     onDone?.();
+    return;
   }
+
+  const playViaElementFallback = () => {
+    try {
+      const blob = new Blob([parsed.buffer], { type: parsed.mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const audio = new Audio(blobUrl);
+      audio.volume = 1.0;
+      audio.setAttribute('playsinline', 'true');
+      fallbackAudioEl = audio;
+      const cleanup = () => {
+        URL.revokeObjectURL(blobUrl);
+        if (fallbackAudioEl === audio) fallbackAudioEl = null;
+        onDone?.();
+      };
+      audio.onended = cleanup;
+      audio.onerror = cleanup;
+      void audio.play().catch(cleanup);
+    } catch {
+      onDone?.();
+    }
+  };
+
+  const ctx = getUnlockedAudioContext();
+  if (!ctx) {
+    playViaElementFallback();
+    return;
+  }
+
+  void (async () => {
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      // Clone buffer because decodeAudioData detaches the ArrayBuffer
+      const copy = parsed.buffer.slice(0);
+      const audioBuffer = await ctx.decodeAudioData(copy);
+
+      // Normalize / boost quiet mobile microphone recordings cleanly
+      let peak = 0.01;
+      const ch0 = audioBuffer.getChannelData(0);
+      for (let i = 0; i < ch0.length; i += 1) {
+        const abs = Math.abs(ch0[i] ?? 0);
+        if (abs > peak) peak = abs;
+      }
+      // Target peak ~0.92 (up to 4x gain for quiet mics, clamped safely)
+      const autoGain = Math.min(4.0, Math.max(1.2, 0.92 / peak));
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = autoGain;
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -18;
+      compressor.ratio.value = 4;
+
+      source.connect(gainNode);
+      gainNode.connect(compressor);
+      compressor.connect(ctx.destination);
+
+      activeSourceNode = source;
+      source.onended = () => {
+        if (activeSourceNode === source) activeSourceNode = null;
+        onDone?.();
+      };
+      source.start(0);
+    } catch {
+      playViaElementFallback();
+    }
+  })();
 }
 
 export interface ActiveVoiceRecorder {
@@ -131,18 +274,23 @@ export interface ActiveVoiceRecorder {
   cancel: () => void;
 }
 
-function pickSupportedAudioMime(): string {
-  if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-  ];
-  for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
+function pickSupportedAudioMime(): { mimeType: string; bitsPerSecond?: number } {
+  if (typeof MediaRecorder === 'undefined') return { mimeType: '' };
+  // Prefer Opus in WebM/OGG on Chrome/Firefox/Android; use native unthrottled AAC MP4 on iOS/macOS Safari!
+  if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+    return { mimeType: 'audio/webm;codecs=opus', bitsPerSecond: 32_000 };
   }
-  return '';
+  if (MediaRecorder.isTypeSupported('audio/webm')) {
+    return { mimeType: 'audio/webm', bitsPerSecond: 32_000 };
+  }
+  if (MediaRecorder.isTypeSupported('audio/mp4')) {
+    // CRITICAL on iOS Safari: DO NOT pass low audioBitsPerSecond (16k silences WebKit's AAC encoder!)
+    return { mimeType: 'audio/mp4' };
+  }
+  if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
+    return { mimeType: 'audio/ogg;codecs=opus', bitsPerSecond: 32_000 };
+  }
+  return { mimeType: '' };
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -157,29 +305,58 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export async function startVoiceBragRecorder(
-  onAutoStop: (clip: { audioDataUrl: string; durationMs: number }) => void,
-): Promise<ActiveVoiceRecorder> {
+export async function startVoiceBragRecorder(options: {
+  onLevel?: (level0to100: number) => void;
+  onAutoStop: (clip: { audioDataUrl: string; durationMs: number }) => void;
+}): Promise<ActiveVoiceRecorder> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
     throw new Error('UNSUPPORTED');
   }
+
+  configureIosPlaybackSession();
 
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
-      channelCount: 1,
     },
     video: false,
   });
 
-  const mimeType = pickSupportedAudioMime();
-  const recorder = new MediaRecorder(stream, {
-    ...(mimeType ? { mimeType } : {}),
-    audioBitsPerSecond: 16_000,
-  });
+  // Set up real-time microphone level meter via Web Audio AnalyserNode
+  let meterTimer: number | null = null;
+  let meterSource: MediaStreamAudioSourceNode | null = null;
+  const ctx = getUnlockedAudioContext();
+  if (ctx && options.onLevel) {
+    try {
+      meterSource = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      meterSource.connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      meterTimer = window.setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        let sumSq = 0;
+        for (let i = 0; i < samples.length; i += 1) {
+          const centered = ((samples[i] ?? 128) - 128) / 128;
+          sumSq += centered * centered;
+        }
+        const rms = Math.sqrt(sumSq / samples.length);
+        const pct = Math.min(100, Math.round(rms * 380));
+        options.onLevel?.(pct);
+      }, 80);
+    } catch {
+      // Ignore meter error
+    }
+  }
 
+  const { mimeType, bitsPerSecond } = pickSupportedAudioMime();
+  const recorderOptions: MediaRecorderOptions = {};
+  if (mimeType) recorderOptions.mimeType = mimeType;
+  if (bitsPerSecond) recorderOptions.audioBitsPerSecond = bitsPerSecond;
+
+  const recorder = new MediaRecorder(stream, recorderOptions);
   const chunks: BlobPart[] = [];
   const startedAt = Date.now();
   let cancelled = false;
@@ -190,17 +367,27 @@ export async function startVoiceBragRecorder(
   };
 
   playWalkieChirp(true);
-  recorder.start(150);
+  // CRITICAL on iOS Safari: call start() WITHOUT timeslice so MP4 moov/mdat atoms are intact!
+  recorder.start();
 
-  const stopTracks = () => {
+  const cleanupMedia = () => {
+    if (meterTimer !== null) {
+      window.clearInterval(meterTimer);
+      meterTimer = null;
+    }
+    try {
+      meterSource?.disconnect();
+    } catch {
+      // Ignore
+    }
     stream.getTracks().forEach((t) => t.stop());
   };
 
   const encodeChunks = async (): Promise<{ audioDataUrl: string; durationMs: number } | null> => {
-    const durationMs = Math.min(MAX_CLIP_MS, Math.max(200, Date.now() - startedAt));
+    const durationMs = Math.min(MAX_CLIP_MS, Math.max(300, Date.now() - startedAt));
     if (cancelled || chunks.length === 0) return null;
-    const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' });
-    if (blob.size < 64 || blob.size > 38_000) return null;
+    const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/mp4' });
+    if (blob.size < 100 || blob.size > 68_000) return null;
     const audioDataUrl = await blobToDataUrl(blob);
     playWalkieChirp(false);
     return { audioDataUrl, durationMs };
@@ -210,9 +397,9 @@ export async function startVoiceBragRecorder(
     if (finished || cancelled || recorder.state === 'inactive') return;
     finished = true;
     recorder.onstop = () => {
-      stopTracks();
+      cleanupMedia();
       void encodeChunks().then((clip) => {
-        if (clip) onAutoStop(clip);
+        if (clip) options.onAutoStop(clip);
       });
     };
     recorder.stop();
@@ -228,12 +415,12 @@ export async function startVoiceBragRecorder(
         }
         finished = true;
         if (recorder.state === 'inactive') {
-          stopTracks();
+          cleanupMedia();
           void encodeChunks().then(resolve);
           return;
         }
         recorder.onstop = () => {
-          stopTracks();
+          cleanupMedia();
           void encodeChunks().then(resolve);
         };
         recorder.stop();
@@ -249,7 +436,7 @@ export async function startVoiceBragRecorder(
           // Ignore
         }
       }
-      stopTracks();
+      cleanupMedia();
     },
   };
 }

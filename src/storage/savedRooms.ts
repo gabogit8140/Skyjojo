@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { DisplayNameSchema, PassphraseSchema, RoomCodeSchema } from '../engine/schemas';
+import {
+  DisplayNameSchema,
+  PassphraseSchema,
+  RoomCodeSchema,
+  RoomNameSchema,
+} from '../engine/schemas';
 
 const STORAGE_KEY = 'skyjojo_saved_rooms_v1';
 const MAX_SAVED_ROOMS = 8;
@@ -7,6 +12,7 @@ const MAX_SAVED_ROOMS = 8;
 export const SavedRoomSchema = z.object({
   roomCode: RoomCodeSchema,
   passphrase: PassphraseSchema,
+  roomName: RoomNameSchema.optional(),
   role: z.enum(['host', 'guest']),
   selfName: DisplayNameSchema,
   memberNames: z.array(DisplayNameSchema).max(8),
@@ -37,9 +43,12 @@ export function upsertSavedRoom(entry: Omit<SavedRoom, 'updatedAt'>): SavedRoom[
     new Set([...(existing?.memberNames ?? []), ...entry.memberNames]),
   ).slice(0, 8);
 
+  const resolvedName = entry.roomName?.trim() || existing?.roomName;
+
   const updated: SavedRoom = {
     roomCode: normalizedCode,
     passphrase: entry.passphrase.trim(),
+    ...(resolvedName ? { roomName: resolvedName } : {}),
     role: entry.role,
     selfName: entry.selfName,
     memberNames: mergedMembers,
@@ -58,6 +67,25 @@ export function upsertSavedRoom(entry: Omit<SavedRoom, 'updatedAt'>): SavedRoom[
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
   } catch {
     // Ignore storage quota errors
+  }
+  return nextList;
+}
+
+export function renameSavedRoom(roomCode: string, newRoomName: string): SavedRoom[] {
+  const current = loadSavedRooms();
+  const normalizedCode = roomCode.trim().toUpperCase();
+  const nameValidation = RoomNameSchema.safeParse(newRoomName);
+  if (!nameValidation.success) return current;
+
+  const nextList = current.map((r) =>
+    r.roomCode === normalizedCode
+      ? { ...r, roomName: nameValidation.data, updatedAt: Date.now() }
+      : r,
+  );
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+  } catch {
+    // Ignore storage errors
   }
   return nextList;
 }

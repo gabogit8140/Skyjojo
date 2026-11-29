@@ -309,10 +309,12 @@ test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Ch
   await hostPage.goto('/');
   await guestPage.goto('/');
 
-  // 1. Host creates an online room
+  // 1. Host creates a named online room ("Friday Casino")
   await hostPage.getByTestId('input-host-name').fill('Alice');
+  await hostPage.getByTestId('input-room-name').fill('Friday Casino');
   await hostPage.getByTestId('btn-create-room').click();
   await expect(hostPage.getByTestId('btn-start-online-game')).toBeVisible({ timeout: 12_000 });
+  await expect(hostPage.getByTestId('lobby-room-name')).toContainText('Friday Casino');
 
   // Open QR Code in Host Lobby and extract the real PNG image bytes
   await hostPage.getByRole('button', { name: /QR/i }).click();
@@ -341,12 +343,12 @@ test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Ch
   await hostPage.screenshot({ path: `${ARTIFACT_DIR}/e2e_v13_light_accept_invitee.png` });
   await approveBtn.click();
 
-  // Guest lands directly inside the synced Lobby with Téléscripteur visible!
+  // Guest lands directly inside the synced Lobby with Room Name + Bottom Téléscripteur visible!
   await expect(guestPage.getByTestId('btn-open-lobby-chat')).toBeVisible({ timeout: 12_000 });
+  await expect(guestPage.getByTestId('lobby-room-name')).toContainText('Friday Casino');
   await expect(guestPage.getByTestId('telescripteur-bar')).toBeVisible();
 
   // 4. Live encrypted Table Chat & 1-Tap Téléscripteur Brag between Host & Guest!
-  await guestPage.setViewportSize({ width: 820, height: 932 });
   await guestPage.getByTestId('btn-ticker-brag-fire').click();
   await expect(hostPage.getByTestId('telescripteur-bar')).toContainText('Bob:');
 
@@ -368,14 +370,20 @@ test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Ch
   await expect(hostPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
   await expect(guestPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
 
-  // 6. Both return to Home Screen -> verify Saved Rooms & Live Play-Again Notification!
+  // 6. Both return to Home Screen -> verify Named Saved Rooms, Rename, & Live Play-Again Notification!
   await guestPage.getByTestId('btn-open-settings').click();
   await guestPage.getByTestId('btn-leave-game').click();
-  await expect(guestPage.getByTestId('saved-rooms-panel')).toBeVisible();
+  await expect(guestPage.getByTestId('saved-rooms-panel')).toContainText('Friday Casino');
 
   await hostPage.getByTestId('btn-open-settings').click();
   await hostPage.getByTestId('btn-leave-game').click();
-  await expect(hostPage.getByTestId('saved-rooms-panel')).toBeVisible();
+  await expect(hostPage.getByTestId('saved-rooms-panel')).toContainText('Friday Casino');
+
+  // Host renames the saved room to "Sunday Crew"
+  await hostPage.locator('[data-testid^="btn-edit-room-"]').first().click();
+  await hostPage.locator('[data-testid^="input-rename-room-"]').first().fill('Sunday Crew');
+  await hostPage.locator('[data-testid^="btn-save-room-name-"]').first().click();
+  await expect(hostPage.getByTestId('saved-rooms-panel')).toContainText('Sunday Crew');
 
   // Wait 1.2s for Guest's background Saved-Room wake subscription to connect, then Host pings!
   await guestPage.waitForTimeout(1400);

@@ -340,7 +340,8 @@ html[data-theme="light"] [role="dialog"] > div {
   border-color: rgba(148, 163, 184, 0.6) !important;
   color: #0f172a;
 }
-html[data-theme="light"] [data-testid="btn-send-chat"]:disabled {
+html[data-theme="light"] [data-testid="btn-send-chat"]:disabled,
+html[data-theme="light"] [data-testid="desktop-sidebar"] button[type="submit"]:disabled {
   background-color: #e2e8f0 !important;
   color: #64748b !important;
 }

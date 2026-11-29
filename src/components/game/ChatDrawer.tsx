@@ -1,12 +1,9 @@
-import { Check, MessageCircle, Mic, Play, Radio, Send, X } from 'lucide-react';
+import { MessageCircle, Play, Radio, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import {
-  playVoiceClip,
-  startVoiceBragRecorder,
-  type ActiveVoiceRecorder,
-} from '../../audio/voiceBrag';
+import { playVoiceClip } from '../../audio/voiceBrag';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { ChatMessage, ReactionId } from '../../network/protocol';
+import { VoiceRecorderButton } from './VoiceRecorderButton';
 
 interface ChatDrawerProps {
   open: boolean;
@@ -35,23 +32,13 @@ export function ChatDrawer({
 }: ChatDrawerProps) {
   const { lang, t } = useI18n();
   const [draft, setDraft] = useState('');
-  const [recording, setRecording] = useState(false);
   const listEndRef = useRef<HTMLDivElement | null>(null);
-  const recorderRef = useRef<ActiveVoiceRecorder | null>(null);
 
   useEffect(() => {
     if (open) {
       listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages.length, open]);
-
-  useEffect(() => {
-    if (!open && recorderRef.current) {
-      recorderRef.current.cancel();
-      recorderRef.current = null;
-      setRecording(false);
-    }
-  }, [open]);
 
   if (!open) return null;
 
@@ -61,30 +48,6 @@ export function ChatDrawer({
     if (!trimmed) return;
     onSendMessage(trimmed);
     setDraft('');
-  };
-
-  const handleVoiceToggle = async () => {
-    if (recording) {
-      const rec = recorderRef.current;
-      recorderRef.current = null;
-      setRecording(false);
-      if (rec) {
-        const clip = await rec.stopAndEncode();
-        if (clip) onSendVoice(clip.audioDataUrl, clip.durationMs);
-      }
-      return;
-    }
-    try {
-      const rec = await startVoiceBragRecorder((autoClip) => {
-        recorderRef.current = null;
-        setRecording(false);
-        onSendVoice(autoClip.audioDataUrl, autoClip.durationMs);
-      });
-      recorderRef.current = rec;
-      setRecording(true);
-    } catch {
-      setRecording(false);
-    }
   };
 
   return (
@@ -116,7 +79,7 @@ export function ChatDrawer({
               type="button"
               onClick={onToggleTicker}
               data-testid="btn-toggle-ticker-drawer"
-              className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1 border ${
+              className={`lg:hidden min-h-[34px] px-2.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1 border ${
                 tickerEnabled
                   ? 'bg-emerald-500 text-slate-950 border-emerald-300'
                   : 'bg-slate-800 text-slate-300 border-slate-700'
@@ -189,7 +152,7 @@ export function ChatDrawer({
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       <span>
-                        {lang === 'fr' ? 'Message vocal' : 'Voice brag'} (
+                        {lang === 'fr' ? 'Écouter vocal' : 'Play voice'} (
                         {((m.durationMs ?? 1500) / 1000).toFixed(1)}s)
                       </span>
                     </button>
@@ -212,42 +175,29 @@ export function ChatDrawer({
         </div>
 
         {/* Input Form + 1-Tap Voice Brag Button */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 p-3 border-t border-white/10 shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => void handleVoiceToggle()}
-            data-testid="btn-drawer-voice"
-            className={`min-w-[44px] min-h-[44px] px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 shrink-0 ${
-              recording
-                ? 'bg-rose-600 text-white animate-pulse'
-                : 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-400/40'
-            }`}
-          >
-            {recording ? <Check className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            {recording && <span>{lang === 'fr' ? 'Envoyer' : 'Send'}</span>}
-          </button>
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={t.game.chatPlaceholder}
-            maxLength={160}
-            data-testid="input-chat-message"
-            className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-400"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim()}
-            data-testid="btn-send-chat"
-            aria-label={t.game.chatSend}
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold flex items-center justify-center shrink-0"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
+        <div className="flex items-center gap-2 p-3 border-t border-white/10 shrink-0">
+          <VoiceRecorderButton onSendVoice={onSendVoice} compact testId="btn-drawer-voice" />
+          <form onSubmit={handleSubmit} className="flex-1 flex items-center gap-1.5 min-w-0">
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={t.game.chatPlaceholder}
+              maxLength={160}
+              data-testid="input-chat-message"
+              className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-400"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim()}
+              data-testid="btn-send-chat"
+              aria-label={t.game.chatSend}
+              className="min-w-[42px] min-h-[42px] rounded-xl bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold flex items-center justify-center shrink-0"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
