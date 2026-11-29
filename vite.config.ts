@@ -12,6 +12,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
+        id: './',
         name: 'Skyjojo — Online Card Game',
         short_name: 'Skyjojo',
         description: 'Play Skyjo online for free with friends — private encrypted P2P rooms, Classic & Skyjojo+ rules.',
@@ -21,6 +22,13 @@ export default defineConfig({
         orientation: 'any',
         scope: './',
         start_url: './',
+        // Capture shared room links directly in the installed PWA (Android / Chrome / Edge / Desktop)
+        ...({
+          launch_handler: {
+            client_mode: ['navigate-existing', 'auto'],
+          },
+          handle_links: 'preferred',
+        } as Record<string, unknown>),
         icons: [
           {
             src: 'icons/icon-192.png',

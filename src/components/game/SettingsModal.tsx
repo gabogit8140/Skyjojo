@@ -119,7 +119,7 @@ export function SettingsModal({
                 soundOn ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'
               }`}
             >
-              {soundOn ? 'ON' : 'OFF'}
+              {soundOn ? (lang === 'fr' ? 'ACTIF' : 'ON') : lang === 'fr' ? 'INACTIF' : 'OFF'}
             </span>
           </button>
 
@@ -143,7 +143,7 @@ export function SettingsModal({
                   : 'bg-slate-800 text-slate-400'
               }`}
             >
-              {helperEnabled ? 'ON' : 'OFF'}
+              {helperEnabled ? (lang === 'fr' ? 'ACTIF' : 'ON') : lang === 'fr' ? 'INACTIF' : 'OFF'}
             </span>
           </button>
 

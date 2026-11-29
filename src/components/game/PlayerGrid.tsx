@@ -1,5 +1,6 @@
 import { Shield } from 'lucide-react';
-import type { SanitizedPlayerState } from '../../engine/types';
+import { useEffect, useRef, useState } from 'react';
+import type { SanitizedCard, SanitizedPlayerState } from '../../engine/types';
 import { useI18n } from '../../i18n/LanguageContext';
 import { CardView } from './CardView';
 
@@ -14,6 +15,15 @@ interface PlayerGridProps {
   onFreezeColumn?: (col: number) => void;
 }
 
+const SPARKLE_OFFSETS = [
+  { tx: '-34px', ty: '-36px', delay: '40ms' },
+  { tx: '36px', ty: '-32px', delay: '90ms' },
+  { tx: '-40px', ty: '8px', delay: '120ms' },
+  { tx: '40px', ty: '12px', delay: '60ms' },
+  { tx: '-24px', ty: '36px', delay: '140ms' },
+  { tx: '28px', ty: '34px', delay: '100ms' },
+];
+
 export function PlayerGrid({
   player,
   isActiveTurn = false,
@@ -25,6 +35,46 @@ export function PlayerGrid({
   onFreezeColumn,
 }: PlayerGridProps) {
   const { t } = useI18n();
+  const prevPlayerIdRef = useRef<string>(player.id);
+  const prevGridRef = useRef<(SanitizedCard | null)[]>(player.grid);
+  const [vanishingSlots, setVanishingSlots] = useState<Record<number, SanitizedCard>>({});
+
+  // Detect newly cleared slots (non-null -> null) for the same player and play the 3D golden shatter animation
+  useEffect(() => {
+    if (prevPlayerIdRef.current !== player.id) {
+      prevPlayerIdRef.current = player.id;
+      prevGridRef.current = player.grid;
+      setVanishingSlots({});
+      return;
+    }
+
+    const newlyCleared: Record<number, SanitizedCard> = {};
+    let hasCleared = false;
+    for (let i = 0; i < player.grid.length; i += 1) {
+      const before = prevGridRef.current[i];
+      const after = player.grid[i];
+      if (before && !after) {
+        newlyCleared[i] = before;
+        hasCleared = true;
+      }
+    }
+    prevGridRef.current = player.grid;
+
+    if (hasCleared) {
+      setVanishingSlots((prev) => ({ ...prev, ...newlyCleared }));
+      const clearedKeys = Object.keys(newlyCleared).map(Number);
+      const timer = window.setTimeout(() => {
+        setVanishingSlots((prev) => {
+          const next = { ...prev };
+          for (const k of clearedKeys) {
+            delete next[k];
+          }
+          return next;
+        });
+      }, 860);
+      return () => window.clearTimeout(timer);
+    }
+  }, [player.id, player.grid]);
 
   return (
     <div
@@ -44,7 +94,7 @@ export function PlayerGrid({
                 type="button"
                 onClick={() => onFreezeColumn(col)}
                 disabled={alreadyFrozen}
-                className="min-h-[44px] rounded-xl bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/60 text-teal-200 text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-40"
+                className="min-h-[44px] rounded-xl bg-teal-600 hover:bg-teal-500 border border-teal-300/80 text-white text-xs font-extrabold flex items-center justify-center gap-1 shadow-md disabled:opacity-40"
               >
                 <Shield className="w-3.5 h-3.5" />
                 {t.game.colPrefix} {col + 1}
@@ -75,20 +125,47 @@ export function PlayerGrid({
       >
         {player.grid.map((card, idx) => {
           const interactive = canInteractCard(idx);
+          const vanishingCard = !card ? vanishingSlots[idx] : undefined;
+
           return (
             <div
               key={card?.id ?? `empty-${idx}`}
-              className="w-full h-full min-h-[44px] flex items-center justify-center"
+              className="relative w-full h-full min-h-[44px] flex items-center justify-center"
             >
-              <CardView
-                card={card}
-                size="md"
-                highlighted={highlightAllInteractive && interactive}
-                selected={selectedIndex === idx}
-                disabled={!interactive}
-                onClick={interactive ? () => onCardClick(idx) : undefined}
-                testId={`grid-card-${idx}`}
-              />
+              {vanishingCard ? (
+                <div
+                  data-testid={`clearing-card-${idx}`}
+                  className="relative w-full h-full flex items-center justify-center pointer-events-none"
+                >
+                  <div className="casino-clear-ring" />
+                  {SPARKLE_OFFSETS.map((sp, sIdx) => (
+                    <span
+                      key={sIdx}
+                      className="casino-clear-sparkle"
+                      style={
+                        {
+                          '--tx': sp.tx,
+                          '--ty': sp.ty,
+                          animationDelay: sp.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                  <div className="casino-card-vanish w-full h-full">
+                    <CardView card={vanishingCard} size="md" disabled />
+                  </div>
+                </div>
+              ) : (
+                <CardView
+                  card={card}
+                  size="md"
+                  highlighted={highlightAllInteractive && interactive}
+                  selected={selectedIndex === idx}
+                  disabled={!interactive}
+                  onClick={interactive ? () => onCardClick(idx) : undefined}
+                  testId={`grid-card-${idx}`}
+                />
+              )}
             </div>
           );
         })}

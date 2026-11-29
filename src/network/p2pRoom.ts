@@ -1,4 +1,4 @@
-import { joinRoom } from 'trystero/torrent';
+import { joinRoom } from 'trystero/nostr';
 import type { Room } from 'trystero';
 import { deriveRoomTopic } from './crypto';
 import {
@@ -7,7 +7,26 @@ import {
   type HostToClientMessage,
 } from './protocol';
 
-const APP_ID = 'skyjojo-p2p-v1';
+const APP_ID = 'skyjojo-p2p-v2';
+
+// High-availability, zero-cost public Nostr WebSocket relays (reliable on iOS Safari & 4G/5G)
+const NOSTR_RELAY_URLS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://relay.snort.social',
+  'wss://offchain.pub',
+  'wss://nostr.mom',
+];
+
+// Redundant free public STUN servers for reliable NAT traversal across Wi-Fi / cellular
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.services.mozilla.com' },
+];
 
 export interface P2PConnectionCallbacks {
   onPeerJoin?: (peerId: string) => void;
@@ -19,16 +38,17 @@ export interface P2PConnectionCallbacks {
 
 export interface P2PRoomHandle {
   roomTopic: string;
-  sendToHost: (msg: ClientToHostMessage) => void;
+  sendToHost: (msg: ClientToHostMessage, targetPeerId?: string) => void;
   sendToPeer: (peerId: string, msg: HostToClientMessage) => void;
   broadcastFromHost: (msg: HostToClientMessage) => void;
+  getPeerCount: () => number;
   addAudioStream: (stream: MediaStream) => void;
   removeAudioStream: (stream: MediaStream) => void;
   leave: () => void;
 }
 
 /**
- * Opens an encrypted WebRTC P2P room using Trystero (zero API keys, zero tokens).
+ * Opens an encrypted WebRTC P2P room using Trystero over Nostr relays (zero API keys, zero tokens).
  * Signaling topic is SHA-256 derived; payloads are AES-GCM encrypted with the room passphrase.
  */
 export async function connectP2PRoom(
@@ -41,6 +61,12 @@ export async function connectP2PRoom(
     {
       appId: APP_ID,
       password: passphrase.trim(),
+      relayUrls: NOSTR_RELAY_URLS,
+      relayRedundancy: 4,
+      rtcConfig: {
+        iceServers: ICE_SERVERS,
+        iceCandidatePoolSize: 4,
+      },
     },
     roomTopic,
   );
@@ -79,8 +105,8 @@ export async function connectP2PRoom(
 
   return {
     roomTopic,
-    sendToHost: (msg) => {
-      void sendClientRaw(JSON.stringify(msg));
+    sendToHost: (msg, targetPeerId) => {
+      void sendClientRaw(JSON.stringify(msg), targetPeerId);
     },
     sendToPeer: (peerId, msg) => {
       void sendHostRaw(JSON.stringify(msg), peerId);
@@ -88,6 +114,7 @@ export async function connectP2PRoom(
     broadcastFromHost: (msg) => {
       void sendHostRaw(JSON.stringify(msg));
     },
+    getPeerCount: () => Object.keys(room.getPeers()).length,
     addAudioStream: (stream) => {
       room.addStream(stream);
     },

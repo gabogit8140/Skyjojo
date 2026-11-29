@@ -21,7 +21,7 @@ export function DesktopSidebar({
   activePlayerId,
   onSendReaction,
 }: DesktopSidebarProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const sorted = [...view.players].sort((a, b) => a.totalScore - b.totalScore);
 
   return (
@@ -113,7 +113,7 @@ export function DesktopSidebar({
         </span>
         <span>
           <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">X</kbd>{' '}
-          Flip
+          {lang === 'fr' ? 'Retourner' : 'Flip'}
         </span>
       </div>
     </aside>

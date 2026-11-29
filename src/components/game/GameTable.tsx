@@ -1,12 +1,15 @@
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   Clock,
+  Eye,
   Lightbulb,
   MessageCircle,
   Mic,
   MicOff,
   Settings,
+  Shield,
   SkipForward,
   Sparkles,
   Trash2,
@@ -71,7 +74,7 @@ export function GameTable({
   onToggleVoice,
   onLeave,
 }: GameTableProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -97,9 +100,9 @@ export function GameTable({
       prevEventRef.current = view.lastEvent;
       if (view.lastEvent.includes('cleared')) {
         playColumnClear();
-        setClearBanner(view.lastEvent);
+        setClearBanner(lang === 'fr' ? 'Ligne complétée !' : 'Line cleared!');
         void import('canvas-confetti').then((mod) => {
-          mod.default({ particleCount: 36, spread: 50, origin: { y: 0.65 } });
+          mod.default({ particleCount: 44, spread: 60, origin: { y: 0.62 } });
         });
         window.setTimeout(() => setClearBanner(null), 2600);
       } else if (view.lastEvent.includes('drew') || view.lastEvent.includes('took')) {
@@ -108,7 +111,7 @@ export function GameTable({
         playCardFlip();
       }
     }
-  }, [view.lastEvent]);
+  }, [lang, view.lastEvent]);
 
   useEffect(() => {
     if (view.endingPlayerId && !prevEndingIdRef.current) {
@@ -161,6 +164,8 @@ export function GameTable({
         return !card.faceUp;
       case 'RESOLVE_PEEK':
         return !card.faceUp && !card.peeked && view.peekRemaining > 0;
+      case 'RESOLVE_FREEZE':
+        return !selfPlayer.frozenColumns.includes(index % 4);
       default:
         return false;
     }
@@ -185,6 +190,9 @@ export function GameTable({
         break;
       case 'RESOLVE_PEEK':
         onIntent({ type: 'PEEK_CARD', index });
+        break;
+      case 'RESOLVE_FREEZE':
+        onIntent({ type: 'FREEZE_COLUMN', col: index % 4 });
         break;
     }
   };
@@ -250,7 +258,9 @@ export function GameTable({
           type="button"
           onClick={() => onIntent({ type: 'FINISH_PEEK' })}
           data-testid="btn-finish-peek"
-          className="min-h-[44px] px-5 rounded-xl bg-cyan-500 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
+          className={`min-h-[44px] px-5 rounded-xl bg-cyan-500 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-lg ${
+            view.peekRemaining === 0 ? 'animate-pulse ring-2 ring-cyan-200' : ''
+          }`}
         >
           <Check className="w-4 h-4" />
           {t.game.donePeeking}
@@ -420,6 +430,27 @@ export function GameTable({
           </div>
         </div>
 
+        {/* Always-Visible Magic Action Guide Banner (critical on mobile where header text is compact) */}
+        {isMyTurn &&
+          (view.turnStep === 'RESOLVE_SWAP_OWN' ||
+            view.turnStep === 'RESOLVE_SWAP_TARGET' ||
+            view.turnStep === 'RESOLVE_PEEK' ||
+            view.turnStep === 'RESOLVE_FREEZE') && (
+            <div
+              data-testid="magic-action-guide"
+              className="mx-auto w-full max-w-md px-3.5 py-2 rounded-2xl bg-violet-600 text-white border-2 border-violet-300/80 shadow-xl flex items-center justify-center gap-2 text-xs font-extrabold text-center shrink-0"
+            >
+              {view.turnStep === 'RESOLVE_SWAP_OWN' || view.turnStep === 'RESOLVE_SWAP_TARGET' ? (
+                <ArrowLeftRight className="w-4 h-4 shrink-0" />
+              ) : view.turnStep === 'RESOLVE_PEEK' ? (
+                <Eye className="w-4 h-4 shrink-0" />
+              ) : (
+                <Shield className="w-4 h-4 shrink-0" />
+              )}
+              <span>{getPromptBanner()}</span>
+            </div>
+          )}
+
         {/* Full-Height Playable Center: Piles + Fluid 4x3 Grid + Widescreen Sidebar (MacBook Air & iPad Pro Landscape) */}
         <div className="flex-1 min-h-0 w-full max-w-[1400px] mx-auto flex flex-col xl:flex-row iphone-landscape-row items-center xl:items-stretch justify-center gap-3 xl:gap-6">
           <div className="iphone-landscape-left flex flex-col items-center justify-center gap-2.5 shrink-0">
@@ -451,7 +482,8 @@ export function GameTable({
                   (view.turnStep === 'DECIDE_DRAWN' ||
                     view.turnStep === 'FLIP_AFTER_DISCARD' ||
                     view.turnStep === 'RESOLVE_SWAP_OWN' ||
-                    view.turnStep === 'RESOLVE_PEEK'))
+                    view.turnStep === 'RESOLVE_PEEK' ||
+                    view.turnStep === 'RESOLVE_FREEZE'))
               }
               freezeSelectable={isMyTurn && view.turnStep === 'RESOLVE_FREEZE'}
               onFreezeColumn={(col) => onIntent({ type: 'FREEZE_COLUMN', col })}
@@ -492,7 +524,7 @@ export function GameTable({
           style={{ top: 'calc(var(--sat) + 56px)' }}
         >
           <AlertTriangle className="w-3.5 h-3.5 animate-pulse" />
-          FINAL TURN!
+          {lang === 'fr' ? 'DERNIER TOUR !' : 'FINAL TURN!'}
         </div>
       )}
 

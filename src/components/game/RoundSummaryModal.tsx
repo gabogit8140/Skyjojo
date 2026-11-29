@@ -25,6 +25,15 @@ export function RoundSummaryModal({
 }: RoundSummaryModalProps) {
   const { lang, t } = useI18n();
   const sorted = [...players].sort((a, b) => a.totalScore - b.totalScore);
+  const winner = sorted[0];
+  const localizedSummaryNote =
+    phase === 'GAME_END' && winner
+      ? lang === 'fr'
+        ? `${winner.name} remporte la partie avec ${winner.totalScore} pts !`
+        : `${winner.name} wins the match with ${winner.totalScore} pts!`
+      : lang === 'fr'
+        ? `Manche ${summary.roundNumber} terminée !`
+        : lastEvent;
   const totalRounds = Math.max(1, ...players.map((p) => p.roundScores.length));
   const roundCols = Array.from({ length: totalRounds }, (_, i) => i);
 
@@ -39,7 +48,7 @@ export function RoundSummaryModal({
                 ? t.game.gameOver
                 : `${t.game.roundComplete} (${t.game.roundShort}${summary.roundNumber})`}
             </h2>
-            <p className="text-xs text-slate-400">{lastEvent}</p>
+            <p className="text-xs text-slate-400">{localizedSummaryNote}</p>
           </div>
         </div>
 

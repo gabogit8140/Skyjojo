@@ -63,7 +63,7 @@ export function LobbyScreen({
   onStartGame,
   onLeave,
 }: LobbyScreenProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
@@ -97,7 +97,10 @@ export function LobbyScreen({
     try {
       await navigator.share({
         title: 'Skyjojo',
-        text: `Join my private Skyjojo table! Room: ${roomCode}`,
+        text:
+          lang === 'fr'
+            ? `Rejoins ma table Skyjojo privée ! Salon : ${roomCode}`
+            : `Join my private Skyjojo table! Room: ${roomCode}`,
         url: inviteUrl,
       });
     } catch {
@@ -250,7 +253,7 @@ export function LobbyScreen({
                     className="min-h-[34px] px-2.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 flex items-center gap-1"
                   >
                     <Bot className="w-3.5 h-3.5" />
-                    + AI Bot
+                    {lang === 'fr' ? '+ Bot IA' : '+ AI Bot'}
                   </button>
                 )}
               </div>
@@ -302,7 +305,7 @@ export function LobbyScreen({
                 }`}
               >
                 <Zap className="w-3.5 h-3.5 fill-current" />
-                Blitz {view.rules.blitzMode ? 'ON' : 'OFF'}
+                Blitz {view.rules.blitzMode ? (lang === 'fr' ? 'ACTIF' : 'ON') : lang === 'fr' ? 'INACTIF' : 'OFF'}
               </button>
             </div>
 

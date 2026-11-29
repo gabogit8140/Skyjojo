@@ -85,6 +85,7 @@ export function useGameSession() {
 
   const clientIdRef = useRef<string>(generateClientId());
   const p2pRef = useRef<P2PRoomHandle | null>(null);
+  const joinRetryTimerRef = useRef<number | null>(null);
   const localAudioStreamRef = useRef<MediaStream | null>(null);
   const peerAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const roomCredsRef = useRef<{ code: string; pass: string }>({ code: '', pass: '' });
@@ -188,6 +189,10 @@ export function useGameSession() {
   }, []);
 
   const disconnect = useCallback(() => {
+    if (joinRetryTimerRef.current !== null) {
+      window.clearInterval(joinRetryTimerRef.current);
+      joinRetryTimerRef.current = null;
+    }
     stopLocalAudio();
     for (const audio of peerAudioElementsRef.current.values()) {
       audio.srcObject = null;
@@ -391,14 +396,27 @@ export function useGameSession() {
       setPassphrase(normalizedPass);
       setMode('online-guest');
       setStatus('connecting');
-      setStatusMessage('Connecting to encrypted P2P room...');
+      setStatusMessage(null);
 
-      const sendJoin = (handle: P2PRoomHandle) => {
-        handle.sendToHost({
-          type: 'JOIN_REQUEST',
-          displayName: guestName,
-          clientId: clientIdRef.current,
-        });
+      let activeHandle: P2PRoomHandle | null = null;
+      let handshakeResolved = false;
+
+      const clearRetry = () => {
+        if (joinRetryTimerRef.current !== null) {
+          window.clearInterval(joinRetryTimerRef.current);
+          joinRetryTimerRef.current = null;
+        }
+      };
+
+      const sendJoin = (handle: P2PRoomHandle, targetPeerId?: string) => {
+        handle.sendToHost(
+          {
+            type: 'JOIN_REQUEST',
+            displayName: guestName,
+            clientId: clientIdRef.current,
+          },
+          targetPeerId,
+        );
       };
 
       const handle = await connectP2PRoom(normalizedCode, normalizedPass, {
@@ -408,18 +426,26 @@ export function useGameSession() {
         onPeerLeave: (peerId) => {
           removePeerAudio(peerId);
         },
-        onPeerJoin: () => {
-          if (p2pRef.current) {
-            sendJoin(p2pRef.current);
+        onPeerJoin: (peerId) => {
+          const target = activeHandle ?? p2pRef.current;
+          if (target && !handshakeResolved) {
+            // Slight delay ensures the WebRTC data channel is open before sending JOIN_REQUEST
+            window.setTimeout(() => {
+              if (!handshakeResolved) sendJoin(target, peerId);
+            }, 180);
           }
         },
         onHostMessage: (_peerId, msg) => {
           switch (msg.type) {
             case 'JOIN_PENDING':
+              handshakeResolved = true;
+              clearRetry();
               setStatus('waiting-approval');
-              setStatusMessage(`Waiting for ${msg.hostName} to approve your entry...`);
+              setStatusMessage(msg.hostName);
               break;
             case 'JOIN_APPROVED':
+              handshakeResolved = true;
+              clearRetry();
               selfIdRef.current = msg.playerId;
               setSelfPlayerId(msg.playerId);
               setRoomLocked(msg.roomLocked);
@@ -427,11 +453,15 @@ export function useGameSession() {
               setStatusMessage(null);
               break;
             case 'JOIN_REJECTED':
+              handshakeResolved = true;
+              clearRetry();
               setStatus('rejected');
               setStatusMessage(msg.reason);
               p2pRef.current?.leave();
               break;
             case 'KICKED':
+              handshakeResolved = true;
+              clearRetry();
               setStatus('kicked');
               setStatusMessage(msg.reason);
               p2pRef.current?.leave();
@@ -452,10 +482,22 @@ export function useGameSession() {
         },
       });
 
+      activeHandle = handle;
       p2pRef.current = handle;
       sendJoin(handle);
+
+      // Periodic handshake retry while connecting so late-opening WebRTC channels always connect
+      joinRetryTimerRef.current = window.setInterval(() => {
+        if (handshakeResolved || !p2pRef.current) {
+          clearRetry();
+          return;
+        }
+        if (p2pRef.current.getPeerCount() > 0) {
+          sendJoin(p2pRef.current);
+        }
+      }, 2200);
     },
-    [disconnect, showToast],
+    [attachPeerAudio, disconnect, pushChatMessage, removePeerAudio, showToast, triggerReaction],
   );
 
   const approvePendingPeer = useCallback(

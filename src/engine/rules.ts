@@ -334,6 +334,35 @@ function advanceTurn(state: GameState): void {
   }
 }
 
+function triggerSpecialCardIfAny(
+  state: GameState,
+  currentPlayer: PlayerState,
+  card: Card,
+): boolean {
+  if (!state.rules.specialCards || !card.action) return false;
+  if (
+    card.action === 'swap' &&
+    hasAnyOwnCard(currentPlayer) &&
+    hasAnyOpponentSwappableCard(state, currentPlayer.id)
+  ) {
+    state.turnStep = 'RESOLVE_SWAP_OWN';
+    state.lastEvent = `${currentPlayer.name} played Swap! Pick one of your cards to trade.`;
+    return true;
+  }
+  if (card.action === 'peek' && hasFaceDownCards(currentPlayer)) {
+    state.turnStep = 'RESOLVE_PEEK';
+    state.activePeek = { playerId: currentPlayer.id, indices: [], remaining: 2 };
+    state.lastEvent = `${currentPlayer.name} played Peek! Secretly inspect up to 2 face-down cards.`;
+    return true;
+  }
+  if (card.action === 'freeze' && currentPlayer.frozenColumns.length < 4) {
+    state.turnStep = 'RESOLVE_FREEZE';
+    state.lastEvent = `${currentPlayer.name} played Freeze Shield! Choose a column to lock.`;
+    return true;
+  }
+  return false;
+}
+
 export function applyIntent(
   prevState: GameState,
   playerId: string,
@@ -469,27 +498,8 @@ export function applyIntent(
       state.drawnFrom = null;
 
       // Trigger special action if this is a Skyjojo+ action card
-      if (state.rules.specialCards && placed.action) {
-        if (
-          placed.action === 'swap' &&
-          hasAnyOwnCard(currentPlayer) &&
-          hasAnyOpponentSwappableCard(state, currentPlayer.id)
-        ) {
-          state.turnStep = 'RESOLVE_SWAP_OWN';
-          state.lastEvent = `${currentPlayer.name} played Swap! Pick one of your cards to trade.`;
-          return { ok: true, state };
-        }
-        if (placed.action === 'peek' && hasFaceDownCards(currentPlayer)) {
-          state.turnStep = 'RESOLVE_PEEK';
-          state.activePeek = { playerId: currentPlayer.id, indices: [], remaining: 2 };
-          state.lastEvent = `${currentPlayer.name} played Peek! Secretly inspect up to 2 face-down cards.`;
-          return { ok: true, state };
-        }
-        if (placed.action === 'freeze') {
-          state.turnStep = 'RESOLVE_FREEZE';
-          state.lastEvent = `${currentPlayer.name} played Freeze Shield! Choose a column to lock.`;
-          return { ok: true, state };
-        }
+      if (triggerSpecialCardIfAny(state, currentPlayer, placed)) {
+        return { ok: true, state };
       }
 
       state.lastEvent = `${currentPlayer.name} swapped in a card.`;
@@ -528,6 +538,12 @@ export function applyIntent(
         return { ok: false, error: 'Select one of your face-down cards.' };
       }
       target.faceUp = true;
+
+      // Flipping a face-down Magic Card on your own board also activates its power!
+      if (triggerSpecialCardIfAny(state, currentPlayer, target)) {
+        return { ok: true, state };
+      }
+
       state.lastEvent = `${currentPlayer.name} flipped a ${target.value}.`;
       advanceTurn(state);
       return { ok: true, state };

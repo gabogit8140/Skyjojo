@@ -38,7 +38,7 @@ export function OpponentZoomModal({
   onSkipSwap,
   onClose,
 }: OpponentZoomModalProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [galleryMode, setGalleryMode] = useState(false);
 
   const selectedIndex = Math.max(
@@ -169,6 +169,15 @@ export function OpponentZoomModal({
             )}
           </div>
         </div>
+
+        {/* Swap Target Step 2/2 Banner */}
+        {swapTargetMode && (
+          <div className="px-4 py-2 bg-violet-600 text-white text-xs font-extrabold text-center shrink-0">
+            {lang === 'fr'
+              ? '⇄ ÉCHANGE (2/2) : Touchez la carte adverse à échanger avec la vôtre.'
+              : '⇄ SWAP (2/2): Tap any unshielded opponent card to trade with yours.'}
+          </div>
+        )}
 
         {/* Multi-player quick switcher pills */}
         {opponents.length > 1 && !galleryMode && (

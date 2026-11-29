@@ -277,4 +277,24 @@ describe('Skyjojo Core Engine', () => {
     }
     expect(s.phase).toBe('PLAYING');
   });
+
+  it('activates a Magic Card power when flipped face-up on your own board during your turn', () => {
+    const state = setupPlayingTwoPlayer({ ...CLASSIC_RULES, specialCards: true });
+    const alice = state.players.find((p) => p.id === 'p1')!;
+    // Place a face-down Freeze Shield card already on Alice's board at index 5
+    alice.grid[5] = makeCard('board-freeze', 0, false, 'freeze');
+    state.deck.push(makeCard('normal-deck', 9, false));
+
+    const d = applyIntent(state, 'p1', { type: 'DRAW_DECK' });
+    if (!d.ok) throw new Error(d.error);
+    const disc = applyIntent(d.state, 'p1', { type: 'DISCARD_DRAWN' });
+    if (!disc.ok) throw new Error(disc.error);
+    expect(disc.state.turnStep).toBe('FLIP_AFTER_DISCARD');
+
+    // Flip the face-down Freeze Shield on Alice's board -> must enter RESOLVE_FREEZE!
+    const flipped = applyIntent(disc.state, 'p1', { type: 'FLIP_CARD', index: 5 });
+    expect(flipped.ok).toBe(true);
+    if (!flipped.ok) return;
+    expect(flipped.state.turnStep).toBe('RESOLVE_FREEZE');
+  });
 });

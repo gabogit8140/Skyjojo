@@ -9,7 +9,7 @@ import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { ThemeProvider } from './theme/ThemeContext';
 
 function SkyjojoShell() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const { state, initialInvite, actions } = useGameSession();
 
   const renderContent = () => {
@@ -58,7 +58,19 @@ function SkyjojoShell() {
                   : t.connecting.connectingTitle}
             </h2>
             <p className="text-xs text-slate-400">
-              {state.statusMessage ?? t.connecting.defaultMsg}
+              {state.status === 'waiting-approval' && state.statusMessage
+                ? lang === 'fr'
+                  ? `En attente de validation par ${state.statusMessage}...`
+                  : `Waiting for ${state.statusMessage} to approve your entry...`
+                : state.status === 'rejected'
+                  ? lang === 'fr'
+                    ? 'L’hôte a refusé votre demande d’accès.'
+                    : (state.statusMessage ?? t.connecting.defaultMsg)
+                  : state.status === 'kicked'
+                    ? lang === 'fr'
+                      ? 'Vous avez été retiré de la table par l’hôte.'
+                      : (state.statusMessage ?? t.connecting.defaultMsg)
+                    : t.connecting.defaultMsg}
             </p>
             <button
               type="button"

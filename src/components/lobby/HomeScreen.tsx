@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Lock, Play, RotateCcw, ShieldCheck, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Bot, Lock, Play, QrCode, RotateCcw, ShieldCheck, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
   DisplayNameSchema,
@@ -14,6 +14,7 @@ import { InstallBanner } from '../common/InstallBanner';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { RulesModal } from '../game/RulesModal';
+import { QrScannerModal } from './QrScannerModal';
 
 interface HomeScreenProps {
   initialInvite: InvitePayload | null;
@@ -48,8 +49,24 @@ export function HomeScreen({
   const [botCount, setBotCount] = useState<number>(2);
   const [localBlitz, setLocalBlitz] = useState<boolean>(false);
   const [localSpecialCards, setLocalSpecialCards] = useState<boolean>(true);
+  const [localRowClear, setLocalRowClear] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const handleRoomCodeChange = (raw: string) => {
+    // Support pasting a full invite URL directly inside the installed PWA
+    if (raw.includes('#') && raw.includes('room=')) {
+      const hashPart = raw.slice(raw.indexOf('#') + 1);
+      const params = new URLSearchParams(hashPart);
+      const parsedRoom = params.get('room');
+      const parsedPass = params.get('pass');
+      if (parsedRoom) setRoomCode(parsedRoom.trim().toUpperCase());
+      if (parsedPass) setPassphrase(parsedPass.trim());
+      return;
+    }
+    setRoomCode(raw.toUpperCase());
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,8 +77,8 @@ export function HomeScreen({
     }
     setFormError(null);
     const rules: RuleConfig = localBlitz
-      ? { ...BLITZ_RULES, specialCards: localSpecialCards }
-      : { ...DEFAULT_RULES, specialCards: localSpecialCards };
+      ? { ...BLITZ_RULES, specialCards: localSpecialCards, rowClear: localRowClear }
+      : { ...DEFAULT_RULES, specialCards: localSpecialCards, rowClear: localRowClear };
     onCreateOnline(parsed.data, rules);
   };
 
@@ -89,23 +106,24 @@ export function HomeScreen({
   const handleLocal = (e: React.FormEvent) => {
     e.preventDefault();
     const rules: RuleConfig = localBlitz
-      ? { ...BLITZ_RULES, specialCards: localSpecialCards }
-      : { ...DEFAULT_RULES, specialCards: localSpecialCards };
+      ? { ...BLITZ_RULES, specialCards: localSpecialCards, rowClear: localRowClear }
+      : { ...DEFAULT_RULES, specialCards: localSpecialCards, rowClear: localRowClear };
+    const defaultPlayerLabel = lang === 'fr' ? 'Joueur' : 'Player';
     if (vsBots) {
-      const parsed = DisplayNameSchema.safeParse(name || 'Player 1');
-      onStartSoloBots(parsed.success ? parsed.data : 'Player 1', botCount, rules);
+      const parsed = DisplayNameSchema.safeParse(name || `${defaultPlayerLabel} 1`);
+      onStartSoloBots(parsed.success ? parsed.data : `${defaultPlayerLabel} 1`, botCount, rules);
       return;
     }
     const cleaned = localNames.map((n, i) => {
       const parsed = DisplayNameSchema.safeParse(n);
-      return parsed.success ? parsed.data : `Player ${i + 1}`;
+      return parsed.success ? parsed.data : `${defaultPlayerLabel} ${i + 1}`;
     });
     onStartLocal(cleaned, rules);
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-y-auto">
-      <div className="w-full max-w-md iphone-landscape-home flex flex-col gap-3">
+    <div className="flex-1 min-h-0 flex flex-col items-center px-4 py-2 overflow-y-auto">
+      <div className="w-full max-w-md my-auto iphone-landscape-home flex flex-col gap-3">
         {/* Brand + Utility Controls */}
         <div className="iphone-landscape-home-col flex flex-col items-center text-center gap-2.5">
           <div className="flex items-center justify-between w-full gap-2">
@@ -261,7 +279,21 @@ export function HomeScreen({
                   </button>
                 </div>
 
-                <p className="text-[11px] text-slate-400 leading-relaxed">{t.home.hostDesc}</p>
+                {/* 4-Card Row Clear Option (always proposed) */}
+                <label className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer min-h-[44px]">
+                  <span className="text-xs font-bold text-slate-200">
+                    {t.lobby.rowClearLabel}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={localRowClear}
+                    onChange={(e) => setLocalRowClear(e.target.checked)}
+                    data-testid="toggle-online-row-clear"
+                    className="w-5 h-5 accent-emerald-500"
+                  />
+                </label>
+
+                <p className="text-[11px] text-slate-400 leading-relaxed iphone-landscape-hide">{t.home.hostDesc}</p>
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
                 <button
                   type="submit"
@@ -298,9 +330,9 @@ export function HomeScreen({
                     <input
                       type="text"
                       value={roomCode}
-                      onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                      onChange={(e) => handleRoomCodeChange(e.target.value)}
                       placeholder="ABC123"
-                      maxLength={12}
+                      maxLength={240}
                       data-testid="input-room-code"
                       className="w-full min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono uppercase tracking-wider text-sm focus:outline-none focus:border-emerald-400"
                     />
@@ -321,6 +353,15 @@ export function HomeScreen({
                   </div>
                 </div>
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  data-testid="btn-scan-qr"
+                  className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-400/45 text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
+                >
+                  <QrCode className="w-4 h-4" />
+                  {lang === 'fr' ? 'Scanner le QR code du salon' : 'Scan Room QR Code'}
+                </button>
                 <button
                   type="submit"
                   data-testid="btn-join-room"
@@ -412,7 +453,10 @@ export function HomeScreen({
                           type="button"
                           disabled={localNames.length >= 8}
                           onClick={() =>
-                            setLocalNames((prev) => [...prev, `Player ${prev.length + 1}`])
+                            setLocalNames((prev) => [
+                              ...prev,
+                              `${lang === 'fr' ? 'Joueur' : 'Player'} ${prev.length + 1}`,
+                            ])
                           }
                           className="min-w-[44px] min-h-[36px] rounded-lg bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-40"
                         >
@@ -467,6 +511,19 @@ export function HomeScreen({
                       {lang === 'fr' ? 'Cartes Magiques' : 'Magic Cards'}
                     </button>
                   </div>
+                  {/* 4-Card Row Clear Option (always proposed) */}
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer min-h-[44px]">
+                    <span className="text-xs font-bold text-slate-200">
+                      {t.lobby.rowClearLabel}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={localRowClear}
+                      onChange={(e) => setLocalRowClear(e.target.checked)}
+                      data-testid="toggle-local-row-clear"
+                      className="w-5 h-5 accent-emerald-500"
+                    />
+                  </label>
                   <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 cursor-pointer min-h-[44px]">
                     <span className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400 fill-current" />
@@ -477,7 +534,11 @@ export function HomeScreen({
                     <input
                       type="checkbox"
                       checked={localBlitz}
-                      onChange={(e) => setLocalBlitz(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setLocalBlitz(checked);
+                        if (checked) setLocalRowClear(true);
+                      }}
                       data-testid="toggle-local-blitz"
                       className="w-5 h-5 accent-amber-400"
                     />
@@ -502,6 +563,16 @@ export function HomeScreen({
       </div>
 
       <RulesModal open={rulesOpen} rules={DEFAULT_RULES} onClose={() => setRulesOpen(false)} />
+      <QrScannerModal
+        open={scannerOpen}
+        onScanned={(code, pass) => {
+          setRoomCode(code);
+          setPassphrase(pass);
+          setScannerOpen(false);
+          setFormError(null);
+        }}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }
