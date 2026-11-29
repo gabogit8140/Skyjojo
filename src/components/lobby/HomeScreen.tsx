@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Lock, Play, QrCode, RotateCcw, ShieldCheck, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Bot, Check, ClipboardPaste, Copy, Lock, Play, QrCode, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
 import { useState } from 'react';
 import {
   DisplayNameSchema,
@@ -69,10 +69,61 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { lang, t } = useI18n();
   const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : 'create');
-  const [name, setName] = useState<string>('');
+  const [name, setName] = useState<string>(() => savedRooms[0]?.selfName ?? '');
   const [roomName, setRoomName] = useState<string>(initialInvite?.roomName ?? '');
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
   const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
+  const [handoffCopied, setHandoffCopied] = useState<boolean>(false);
+
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone));
+
+  const handleCopyForPwa = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setHandoffCopied(true);
+    } catch {
+      // Ignore clipboard restrictions
+    }
+  };
+
+  const handlePasteInviteFromClipboard = async () => {
+    setFormError(null);
+    try {
+      const clipText = await navigator.clipboard.readText();
+      const parsed = parseAnyInviteInput(clipText);
+      if (!parsed) {
+        setFormError(
+          lang === 'fr'
+            ? 'Aucun lien d’invitation Skyjojo trouvé dans le presse-papiers.'
+            : 'No Skyjojo invite link found in clipboard.',
+        );
+        return;
+      }
+      setRoomCode(parsed.roomCode);
+      setPassphrase(parsed.passphrase);
+      if (parsed.roomName) setRoomName(parsed.roomName);
+      setTab('join');
+      const validName = DisplayNameSchema.safeParse(name);
+      if (validName.success) {
+        onJoinOnline(validName.data, parsed.roomCode, parsed.passphrase, parsed.roomName);
+      } else {
+        setQrScannedBanner(
+          lang === 'fr'
+            ? `Invitation collée (${parsed.roomName || parsed.roomCode}) ! Entrez votre pseudo pour rejoindre.`
+            : `Invite pasted (${parsed.roomName || parsed.roomCode})! Enter your display name to join.`,
+        );
+      }
+    } catch {
+      setFormError(
+        lang === 'fr'
+          ? 'Autorisez le collage ou collez le lien directement dans le champ Code.'
+          : 'Allow paste permission or paste the link directly into the Room Code field.',
+      );
+    }
+  };
   const [localNames, setLocalNames] = useState<string[]>(['Player 1', 'Player 2']);
   const [vsBots, setVsBots] = useState<boolean>(false);
   const [botCount, setBotCount] = useState<number>(2);
@@ -182,6 +233,49 @@ export function HomeScreen({
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>{t.securityBadge}</span>
           </div>
+
+          {/* iOS Safari -> Installed Home Screen PWA 1-Tap Handoff Card */}
+          {initialInvite && !isStandalone && (
+            <div
+              data-testid="pwa-handoff-banner"
+              className="w-full rounded-2xl bg-indigo-500/12 border-2 border-indigo-400/60 p-3 text-left space-y-2 shadow-lg iphone-landscape-hide"
+            >
+              <div className="text-xs font-extrabold text-indigo-200 flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'fr'
+                    ? 'App Skyjojo déjà installée sur votre écran d’accueil ?'
+                    : 'Already have Skyjojo on your Home Screen?'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {handoffCopied
+                  ? lang === 'fr'
+                    ? '✅ Invitation copiée ! Ouvrez l’app Skyjojo sur votre écran d’accueil et touchez « Coller l’invitation ».'
+                    : '✅ Invite copied! Open the Skyjojo icon on your Home Screen and tap "Paste Invite".'
+                  : lang === 'fr'
+                    ? 'iOS ouvre les liens dans Safari : copiez en 1 clic puis ouvrez votre icône Skyjojo pour jouer dans l’app !'
+                    : 'iOS opens links in Safari first — tap below to copy, then open your Skyjojo app icon!'}
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCopyForPwa()}
+                data-testid="btn-copy-for-pwa"
+                className="w-full min-h-[38px] rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                {handoffCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>
+                  {handoffCopied
+                    ? lang === 'fr'
+                      ? 'Copié ! Ouvrez maintenant votre icône Skyjojo'
+                      : 'Copied! Now open your Skyjojo app icon'
+                    : lang === 'fr'
+                      ? 'Copier pour ouvrir dans l’app Skyjojo'
+                      : 'Copy to Open in Skyjojo App'}
+                </span>
+              </button>
+            </div>
+          )}
 
           <InstallBanner />
 
@@ -432,15 +526,28 @@ export function HomeScreen({
                   </p>
                 )}
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
-                <button
-                  type="button"
-                  onClick={() => setScannerOpen(true)}
-                  data-testid="btn-scan-qr"
-                  className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-400/45 text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
-                >
-                  <QrCode className="w-4 h-4" />
-                  {lang === 'fr' ? 'Scanner le QR code du salon' : 'Scan Room QR Code'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    data-testid="btn-scan-qr"
+                    className="min-h-[42px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-400/45 text-emerald-300 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{lang === 'fr' ? 'Scanner QR' : 'Scan QR'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteInviteFromClipboard()}
+                    data-testid="btn-paste-invite"
+                    className="min-h-[42px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-indigo-400/45 text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <ClipboardPaste className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {lang === 'fr' ? 'Coller l’invitation' : 'Paste Invite'}
+                    </span>
+                  </button>
+                </div>
                 <button
                   type="submit"
                   data-testid="btn-join-room"

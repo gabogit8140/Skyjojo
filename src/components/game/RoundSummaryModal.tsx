@@ -1,6 +1,7 @@
 import { RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import type { GamePhase, RoundSummary, SanitizedPlayerState } from '../../engine/types';
 import { useI18n } from '../../i18n/LanguageContext';
+import { InlineRoomNameEditor } from '../common/InlineRoomNameEditor';
 
 interface RoundSummaryModalProps {
   phase: GamePhase;
@@ -8,6 +9,8 @@ interface RoundSummaryModalProps {
   players: SanitizedPlayerState[];
   lastEvent: string;
   isHost: boolean;
+  roomName: string;
+  onRenameRoom: (newName: string) => void;
   onNextRound: () => void;
   onRematch: () => void;
   onLeave: () => void;
@@ -19,6 +22,8 @@ export function RoundSummaryModal({
   players,
   lastEvent,
   isHost,
+  roomName,
+  onRenameRoom,
   onNextRound,
   onRematch,
   onLeave,
@@ -40,16 +45,24 @@ export function RoundSummaryModal({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
       <div className="animate-modal-zoom w-full max-w-lg max-h-[85dvh] flex flex-col rounded-3xl bg-slate-900 border border-white/15 p-5 space-y-4 shadow-2xl overflow-hidden">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <Trophy className="w-6 h-6 text-amber-300 shrink-0" />
-          <div>
-            <h2 className="text-lg font-black text-white">
-              {phase === 'GAME_END'
-                ? t.game.gameOver
-                : `${t.game.roundComplete} (${t.game.roundShort}${summary.roundNumber})`}
-            </h2>
-            <p className="text-xs text-slate-400">{localizedSummaryNote}</p>
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Trophy className="w-6 h-6 text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-lg font-black text-white truncate">
+                {phase === 'GAME_END'
+                  ? t.game.gameOver
+                  : `${t.game.roundComplete} (${t.game.roundShort}${summary.roundNumber})`}
+              </h2>
+              <p className="text-xs text-slate-400">{localizedSummaryNote}</p>
+            </div>
           </div>
+          <InlineRoomNameEditor
+            roomName={roomName}
+            onRename={onRenameRoom}
+            testId="summary-room-name"
+            compact
+          />
         </div>
 
         {/* Round-by-Round Scoreboard Table */}

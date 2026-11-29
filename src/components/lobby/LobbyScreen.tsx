@@ -28,6 +28,7 @@ import type { PendingPeer } from '../../network/admission';
 import { generateInviteQrDataUrl } from '../../network/invite';
 import type { ChatMessage, ReactionId } from '../../network/protocol';
 import { BrandMark } from '../common/BrandMark';
+import { InlineRoomNameEditor } from '../common/InlineRoomNameEditor';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ChatDrawer } from '../game/ChatDrawer';
@@ -51,6 +52,7 @@ interface LobbyScreenProps {
   onSendChat: (text: string) => void;
   onSendReaction: (reactionId: ReactionId) => void;
   onSendVoice: (audioDataUrl: string, durationMs: number) => void;
+  onRenameRoom: (newName: string) => void;
   onNotifyFriends: () => void;
   onApprove: (peerId: string) => void;
   onReject: (peerId: string) => void;
@@ -79,6 +81,7 @@ export function LobbyScreen({
   onSendChat,
   onSendReaction,
   onSendVoice,
+  onRenameRoom,
   onNotifyFriends,
   onApprove,
   onReject,
@@ -187,13 +190,15 @@ export function LobbyScreen({
           <div className="space-y-3">
             <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span
-                  data-testid="lobby-room-name"
-                  className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 truncate"
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{roomName || t.lobby.encryptedInvite}</span>
-                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <InlineRoomNameEditor
+                    roomName={roomName}
+                    fallbackLabel={t.lobby.encryptedInvite}
+                    onRename={onRenameRoom}
+                    testId="lobby-room-name"
+                  />
+                </div>
                 {isHost && (
                   <button
                     type="button"

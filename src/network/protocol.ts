@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DisplayNameSchema, PlayerIntentSchema } from '../engine/schemas';
+import { DisplayNameSchema, PlayerIntentSchema, RoomNameSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
 
 export const MAX_WIRE_PAYLOAD_BYTES = 110_000;
@@ -64,6 +64,10 @@ export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
     audioDataUrl: VoiceDataUrlSchema,
     durationMs: z.number().int().min(150).max(8000),
   }),
+  z.object({
+    type: z.literal('ROOM_NAME_SEND'),
+    roomName: RoomNameSchema,
+  }),
 ]);
 
 export type ClientToHostMessage = z.infer<typeof ClientToHostMessageSchema>;
@@ -76,6 +80,7 @@ export type HostToClientMessage =
   | { type: 'STATE_SYNC'; view: PlayerViewState }
   | { type: 'CHAT_BROADCAST'; message: ChatMessage }
   | { type: 'REACTION_BROADCAST'; reaction: ReactionBroadcast }
+  | { type: 'ROOM_NAME_BROADCAST'; roomName: string }
   | { type: 'ERROR_NOTICE'; message: string };
 
 export function parseClientMessage(raw: unknown): ClientToHostMessage | null {

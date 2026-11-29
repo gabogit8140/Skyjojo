@@ -3,10 +3,13 @@ import { useState } from 'react';
 import { isSoundEnabled, playCardFlip, setSoundEnabled } from '../../audio/soundEffects';
 import { useI18n } from '../../i18n/LanguageContext';
 import { LanguageToggle } from '../common/LanguageToggle';
+import { InlineRoomNameEditor } from '../common/InlineRoomNameEditor';
 import { ThemeToggle } from '../common/ThemeToggle';
 
 interface SettingsModalProps {
   open: boolean;
+  roomName: string;
+  onRenameRoom: (newName: string) => void;
   helperEnabled: boolean;
   onToggleHelper: () => void;
   onOpenRules: () => void;
@@ -16,6 +19,8 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   open,
+  roomName,
+  onRenameRoom,
   helperEnabled,
   onToggleHelper,
   onOpenRules,
@@ -87,6 +92,19 @@ export function SettingsModal({
         </div>
 
         <div className="p-4 space-y-2.5">
+          {/* Room Name (Rename anytime during the game!) */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-950/70 border border-white/10">
+            <span className="text-xs font-bold text-slate-200 shrink-0">
+              {lang === 'fr' ? 'Nom du salon' : 'Room Name'}
+            </span>
+            <InlineRoomNameEditor
+              roomName={roomName}
+              onRename={onRenameRoom}
+              testId="settings-room-name"
+              compact
+            />
+          </div>
+
           {/* Appearance */}
           <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-slate-950/70 border border-white/10">
             <span className="text-xs font-bold text-slate-200">{labels.theme}</span>

@@ -19,6 +19,7 @@ import {
   type PlayerViewState,
   type RuleConfig,
 } from '../engine/types';
+import { RoomNameSchema } from '../engine/schemas';
 import { AdmissionController, type PendingPeer } from '../network/admission';
 import {
   generateClientId,
@@ -500,6 +501,24 @@ export function useGameSession() {
                 message: voiceMsg,
               });
             }
+            return;
+          }
+
+          if (msg.type === 'ROOM_NAME_SEND') {
+            const playerId = admission.getAuthorizedPlayerId(peerId);
+            if (!playerId) return;
+            const clean = msg.roomName.trim();
+            roomCredsRef.current.name = clean;
+            setRoomName(clean);
+            if (roomCredsRef.current.code) {
+              setSavedRooms(persistRenameSavedRoom(roomCredsRef.current.code, clean));
+            }
+            for (const peer of admission.listApproved()) {
+              p2pRef.current?.sendToPeer(peer.peerId, {
+                type: 'ROOM_NAME_BROADCAST',
+                roomName: clean,
+              });
+            }
           }
         },
       });
@@ -619,6 +638,11 @@ export function useGameSession() {
               break;
             case 'REACTION_BROADCAST':
               triggerReaction(msg.reaction);
+              break;
+            case 'ROOM_NAME_BROADCAST':
+              roomCredsRef.current.name = msg.roomName;
+              setRoomName(msg.roomName);
+              setSavedRooms(persistRenameSavedRoom(normalizedCode, msg.roomName));
               break;
             case 'ERROR_NOTICE':
               showToast(msg.message);
@@ -1179,13 +1203,38 @@ export function useGameSession() {
     setSavedRooms(removeSavedRoom(code));
   }, []);
 
-  const renameSavedRoom = useCallback((code: string, newName: string) => {
-    setSavedRooms(persistRenameSavedRoom(code, newName));
-    if (roomCredsRef.current.code === code.trim().toUpperCase()) {
-      roomCredsRef.current.name = newName.trim();
-      setRoomName(newName.trim());
-    }
-  }, []);
+  const renameSavedRoom = useCallback(
+    (code: string, newName: string) => {
+      const parsed = RoomNameSchema.safeParse(newName);
+      if (!parsed.success) return;
+      const clean = parsed.data;
+      const targetCode = (code || roomCredsRef.current.code).trim().toUpperCase();
+
+      if (targetCode) {
+        setSavedRooms(persistRenameSavedRoom(targetCode, clean));
+      }
+
+      // If renaming the currently active room (at ANY step: Lobby, In-Game, Settings, Summary), sync live!
+      if (!code || targetCode === roomCredsRef.current.code) {
+        roomCredsRef.current.name = clean;
+        setRoomName(clean);
+        if (mode === 'online-host') {
+          for (const peer of admissionRef.current.listApproved()) {
+            p2pRef.current?.sendToPeer(peer.peerId, {
+              type: 'ROOM_NAME_BROADCAST',
+              roomName: clean,
+            });
+          }
+        } else if (mode === 'online-guest') {
+          p2pRef.current?.sendToHost({
+            type: 'ROOM_NAME_SEND',
+            roomName: clean,
+          });
+        }
+      }
+    },
+    [mode],
+  );
 
   const reopenSavedRoom = useCallback(
     async (room: SavedRoom, customName?: string) => {

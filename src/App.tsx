@@ -114,6 +114,7 @@ function SkyjojoShell() {
           onSendChat={actions.sendChatMessage}
           onSendReaction={actions.sendReaction}
           onSendVoice={actions.sendVoiceMessage}
+          onRenameRoom={(newName) => actions.renameSavedRoom(state.roomCode, newName)}
           onNotifyFriends={() =>
             void actions.notifyRoomFriends(
               state.roomCode,
@@ -138,6 +139,8 @@ function SkyjojoShell() {
       <GameTable
         view={state.view}
         isHost={state.isHost}
+        roomName={state.roomName}
+        onRenameRoom={(newName) => actions.renameSavedRoom(state.roomCode, newName)}
         showPassCurtain={state.showPassCurtain}
         chatMessages={state.chatMessages}
         activeReaction={state.activeReaction}

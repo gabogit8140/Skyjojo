@@ -60,8 +60,8 @@ export function SavedRoomsPanel({
     const url = buildInviteUrl(room.roomCode, room.passphrase, room.roomName);
     const shareText =
       lang === 'fr'
-        ? `🃏 On rejoue à Skyjojo dans « ${label} » (${room.roomCode}) ?`
-        : `🃏 Ready for another Skyjojo game in "${label}" (${room.roomCode})?`;
+        ? `🃏 On rejoue à Skyjojo dans « ${label} » (${room.roomCode}) ! 👉 Si l'app Skyjojo est sur ton écran d'accueil, ouvre-la directement et touche « Rejoindre » ! Sinon :`
+        : `🃏 Let's play Skyjojo in "${label}" (${room.roomCode})! 👉 If Skyjojo is on your Home Screen, open the app directly and tap "Join"! Otherwise:`;
 
     setPingedCode(room.roomCode);
     window.setTimeout(() => {

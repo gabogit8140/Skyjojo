@@ -6,22 +6,25 @@ let activeSourceNode: AudioBufferSourceNode | null = null;
 let fallbackAudioEl: HTMLAudioElement | null = null;
 let unlockInstalled = false;
 
-function configureIosPlaybackSession(): void {
+type IosAudioSessionType = 'auto' | 'playback' | 'play-and-record';
+
+function setIosAudioSession(mode: IosAudioSessionType): void {
   if (typeof navigator === 'undefined') return;
-  // iOS 17+ WebKit AudioSession API: 'playback' plays voice notes even when the iPhone hardware Silent switch is ON!
+  // CRITICAL on iOS 17/18 WebKit:
+  // - 'playback' FORBIDS microphone input and causes getUserMedia({audio:true}) to throw NotAllowedError!
+  // - 'play-and-record' enables BOTH microphone capture AND loud speaker playback!
   const nav = navigator as Navigator & { audioSession?: { type: string } };
   if (nav.audioSession) {
     try {
-      nav.audioSession.type = 'playback';
+      nav.audioSession.type = mode;
     } catch {
-      // Ignore if unsupported
+      // Ignore if unsupported by browser
     }
   }
 }
 
 function getUnlockedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  configureIosPlaybackSession();
   if (!sharedAudioCtx) {
     const Ctor =
       window.AudioContext ||
@@ -35,10 +38,6 @@ function getUnlockedAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-/**
- * Installs a one-time global gesture listener so the shared Web Audio context
- * is unlocked on the user's very first tap/click anywhere in the app.
- */
 export function installGlobalAudioUnlock(): void {
   if (unlockInstalled || typeof window === 'undefined') return;
   unlockInstalled = true;
@@ -50,7 +49,6 @@ export function installGlobalAudioUnlock(): void {
       window.removeEventListener('touchend', unlock);
       window.removeEventListener('keydown', unlock);
     } else if (ctx) {
-      // Play a 1-sample silent buffer to unlock iOS WebKit audio hardware
       try {
         const buf = ctx.createBuffer(1, 1, 22050);
         const src = ctx.createBufferSource();
@@ -175,11 +173,6 @@ function dataUrlToArrayBuffer(dataUrl: string): { buffer: ArrayBuffer; mime: str
   }
 }
 
-/**
- * Decodes and plays a voice brag through the unlocked Web Audio API (`GainNode` 1.7x boost
- * + DynamicsCompressor so quiet phone microphones sound loud, punchy, and clear on iOS/Android/Desktop),
- * with Blob URL `<audio>` fallback if `decodeAudioData` rejects a codec.
- */
 export function playVoiceClip(
   audioDataUrl: string,
   forceEvenIfMuted = false,
@@ -190,6 +183,7 @@ export function playVoiceClip(
     return;
   }
 
+  setIosAudioSession('playback');
   stopActiveVoicePlayback();
   const parsed = dataUrlToArrayBuffer(audioDataUrl);
   if (!parsed) {
@@ -229,18 +223,15 @@ export function playVoiceClip(
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
-      // Clone buffer because decodeAudioData detaches the ArrayBuffer
       const copy = parsed.buffer.slice(0);
       const audioBuffer = await ctx.decodeAudioData(copy);
 
-      // Normalize / boost quiet mobile microphone recordings cleanly
       let peak = 0.01;
       const ch0 = audioBuffer.getChannelData(0);
       for (let i = 0; i < ch0.length; i += 1) {
         const abs = Math.abs(ch0[i] ?? 0);
         if (abs > peak) peak = abs;
       }
-      // Target peak ~0.92 (up to 4x gain for quiet mics, clamped safely)
       const autoGain = Math.min(4.0, Math.max(1.2, 0.92 / peak));
 
       const source = ctx.createBufferSource();
@@ -274,23 +265,58 @@ export interface ActiveVoiceRecorder {
   cancel: () => void;
 }
 
-function pickSupportedAudioMime(): { mimeType: string; bitsPerSecond?: number } {
-  if (typeof MediaRecorder === 'undefined') return { mimeType: '' };
-  // Prefer Opus in WebM/OGG on Chrome/Firefox/Android; use native unthrottled AAC MP4 on iOS/macOS Safari!
-  if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-    return { mimeType: 'audio/webm;codecs=opus', bitsPerSecond: 32_000 };
+export type MicErrorCode = 'INSECURE_CONTEXT' | 'UNSUPPORTED' | 'PERMISSION_DENIED' | 'BUSY';
+
+export class VoiceMicError extends Error {
+  readonly code: MicErrorCode;
+  constructor(code: MicErrorCode) {
+    super(code);
+    this.code = code;
   }
-  if (MediaRecorder.isTypeSupported('audio/webm')) {
-    return { mimeType: 'audio/webm', bitsPerSecond: 32_000 };
+}
+
+function encodeMonoWavBase64(samples: Float32Array, sampleRate: number): string {
+  // Downsample to ~8000 Hz 8-bit PCM WAV so 4 seconds is ~32 KB (fits easily in WSS envelope!)
+  const targetRate = 8000;
+  const ratio = Math.max(1, Math.round(sampleRate / targetRate));
+  const outRate = Math.round(sampleRate / ratio);
+  const outLength = Math.floor(samples.length / ratio);
+
+  const buffer = new ArrayBuffer(44 + outLength);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + outLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, outRate, true);
+  view.setUint32(28, outRate, true); // 8-bit mono = 1 byte/sample
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true); // 8 bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, outLength, true);
+
+  for (let i = 0; i < outLength; i += 1) {
+    const s = Math.max(-1, Math.min(1, samples[i * ratio] ?? 0));
+    // 8-bit WAV PCM is unsigned 0..255 (128 = silence)
+    view.setUint8(44 + i, Math.round((s + 1) * 127.5));
   }
-  if (MediaRecorder.isTypeSupported('audio/mp4')) {
-    // CRITICAL on iOS Safari: DO NOT pass low audioBitsPerSecond (16k silences WebKit's AAC encoder!)
-    return { mimeType: 'audio/mp4' };
+
+  const bytes = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i] ?? 0);
   }
-  if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
-    return { mimeType: 'audio/ogg;codecs=opus', bitsPerSecond: 32_000 };
-  }
-  return { mimeType: '' };
+  return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -305,30 +331,94 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function createSafeMediaRecorder(stream: MediaStream): MediaRecorder | null {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const candidates: MediaRecorderOptions[] = [
+    { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32_000 },
+    { mimeType: 'audio/webm', audioBitsPerSecond: 32_000 },
+    { mimeType: 'audio/mp4' },
+    {},
+  ];
+  for (const opts of candidates) {
+    if (opts.mimeType && !MediaRecorder.isTypeSupported(opts.mimeType)) continue;
+    try {
+      return new MediaRecorder(stream, opts);
+    } catch {
+      // Try next option
+    }
+  }
+  return null;
+}
+
 export async function startVoiceBragRecorder(options: {
   onLevel?: (level0to100: number) => void;
   onAutoStop: (clip: { audioDataUrl: string; durationMs: number }) => void;
 }): Promise<ActiveVoiceRecorder> {
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    throw new Error('UNSUPPORTED');
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      throw new VoiceMicError('INSECURE_CONTEXT');
+    }
+    throw new VoiceMicError('UNSUPPORTED');
   }
 
-  configureIosPlaybackSession();
+  // Stop any playing clip and switch iOS WebKit AudioSession to 'play-and-record' BEFORE requesting the mic!
+  stopActiveVoicePlayback();
+  setIosAudioSession('play-and-record');
 
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-    video: false,
-  });
+  let stream: MediaStream;
+  try {
+    // Use simple { audio: true } fallback if advanced constraints are rejected on older iOS PWAs
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+    } catch (firstErr) {
+      const errName = (firstErr as DOMException)?.name;
+      if (errName === 'NotAllowedError' || errName === 'SecurityError') {
+        throw new VoiceMicError('PERMISSION_DENIED');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+  } catch (err) {
+    setIosAudioSession('auto');
+    if (err instanceof VoiceMicError) throw err;
+    const errName = (err as DOMException)?.name;
+    if (errName === 'NotAllowedError' || errName === 'SecurityError') {
+      throw new VoiceMicError('PERMISSION_DENIED');
+    }
+    throw new VoiceMicError('BUSY');
+  }
 
-  // Set up real-time microphone level meter via Web Audio AnalyserNode
+  const startedAt = Date.now();
+  let cancelled = false;
+  let finished = false;
   let meterTimer: number | null = null;
   let meterSource: MediaStreamAudioSourceNode | null = null;
+
   const ctx = getUnlockedAudioContext();
-  if (ctx && options.onLevel) {
+  const pcmChunks: Float32Array[] = [];
+  let scriptNode: ScriptProcessorNode | null = null;
+
+  let recorder = createSafeMediaRecorder(stream);
+  const chunks: BlobPart[] = [];
+  if (recorder) {
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+    try {
+      recorder.start();
+    } catch {
+      recorder = null;
+    }
+  }
+
+  // Attach Web Audio level meter (and universal WAV fallback if MediaRecorder is unavailable in iOS PWA!)
+  if (ctx) {
     try {
       meterSource = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -343,32 +433,26 @@ export async function startVoiceBragRecorder(options: {
           sumSq += centered * centered;
         }
         const rms = Math.sqrt(sumSq / samples.length);
-        const pct = Math.min(100, Math.round(rms * 380));
-        options.onLevel?.(pct);
+        options.onLevel?.(Math.min(100, Math.round(rms * 380)));
       }, 80);
+
+      if (!recorder) {
+        scriptNode = ctx.createScriptProcessor(2048, 1, 1);
+        scriptNode.onaudioprocess = (e) => {
+          if (cancelled || finished) return;
+          const input = e.inputBuffer.getChannelData(0);
+          pcmChunks.push(new Float32Array(input));
+        };
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
+        meterSource.connect(scriptNode);
+        scriptNode.connect(silentGain);
+        silentGain.connect(ctx.destination);
+      }
     } catch {
-      // Ignore meter error
+      // Ignore Web Audio graph warning
     }
   }
-
-  const { mimeType, bitsPerSecond } = pickSupportedAudioMime();
-  const recorderOptions: MediaRecorderOptions = {};
-  if (mimeType) recorderOptions.mimeType = mimeType;
-  if (bitsPerSecond) recorderOptions.audioBitsPerSecond = bitsPerSecond;
-
-  const recorder = new MediaRecorder(stream, recorderOptions);
-  const chunks: BlobPart[] = [];
-  const startedAt = Date.now();
-  let cancelled = false;
-  let finished = false;
-
-  recorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-  };
-
-  playWalkieChirp(true);
-  // CRITICAL on iOS Safari: call start() WITHOUT timeslice so MP4 moov/mdat atoms are intact!
-  recorder.start();
 
   const cleanupMedia = () => {
     if (meterTimer !== null) {
@@ -376,33 +460,81 @@ export async function startVoiceBragRecorder(options: {
       meterTimer = null;
     }
     try {
+      scriptNode?.disconnect();
       meterSource?.disconnect();
     } catch {
       // Ignore
     }
     stream.getTracks().forEach((t) => t.stop());
+    setIosAudioSession('playback');
   };
+
+  // Fallback path when MediaRecorder is absent in standalone WebKit PWA
+  if (!recorder) {
+    playWalkieChirp(true);
+    const buildWavClip = (): { audioDataUrl: string; durationMs: number } | null => {
+      const durationMs = Math.min(MAX_CLIP_MS, Math.max(300, Date.now() - startedAt));
+      if (cancelled || pcmChunks.length === 0 || !ctx) return null;
+      const totalLen = pcmChunks.reduce((acc, c) => acc + c.length, 0);
+      const merged = new Float32Array(totalLen);
+      let offset = 0;
+      for (const c of pcmChunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      const audioDataUrl = encodeMonoWavBase64(merged, ctx.sampleRate);
+      playWalkieChirp(false);
+      return { audioDataUrl, durationMs };
+    };
+
+    const wavTimer = window.setTimeout(() => {
+      if (finished || cancelled) return;
+      finished = true;
+      cleanupMedia();
+      const clip = buildWavClip();
+      if (clip) options.onAutoStop(clip);
+    }, MAX_CLIP_MS);
+
+    return {
+      stopAndEncode: () => {
+        window.clearTimeout(wavTimer);
+        if (finished || cancelled) return Promise.resolve(null);
+        finished = true;
+        cleanupMedia();
+        return Promise.resolve(buildWavClip());
+      },
+      cancel: () => {
+        window.clearTimeout(wavTimer);
+        cancelled = true;
+        finished = true;
+        cleanupMedia();
+      },
+    };
+  }
+
+  const activeRecorder = recorder;
+  playWalkieChirp(true);
 
   const encodeChunks = async (): Promise<{ audioDataUrl: string; durationMs: number } | null> => {
     const durationMs = Math.min(MAX_CLIP_MS, Math.max(300, Date.now() - startedAt));
     if (cancelled || chunks.length === 0) return null;
-    const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/mp4' });
-    if (blob.size < 100 || blob.size > 68_000) return null;
+    const blob = new Blob(chunks, { type: activeRecorder.mimeType || 'audio/mp4' });
+    if (blob.size < 80 || blob.size > 72_000) return null;
     const audioDataUrl = await blobToDataUrl(blob);
     playWalkieChirp(false);
     return { audioDataUrl, durationMs };
   };
 
   const autoTimer = window.setTimeout(() => {
-    if (finished || cancelled || recorder.state === 'inactive') return;
+    if (finished || cancelled || activeRecorder.state === 'inactive') return;
     finished = true;
-    recorder.onstop = () => {
+    activeRecorder.onstop = () => {
       cleanupMedia();
       void encodeChunks().then((clip) => {
         if (clip) options.onAutoStop(clip);
       });
     };
-    recorder.stop();
+    activeRecorder.stop();
   }, MAX_CLIP_MS);
 
   return {
@@ -414,24 +546,24 @@ export async function startVoiceBragRecorder(options: {
           return;
         }
         finished = true;
-        if (recorder.state === 'inactive') {
+        if (activeRecorder.state === 'inactive') {
           cleanupMedia();
           void encodeChunks().then(resolve);
           return;
         }
-        recorder.onstop = () => {
+        activeRecorder.onstop = () => {
           cleanupMedia();
           void encodeChunks().then(resolve);
         };
-        recorder.stop();
+        activeRecorder.stop();
       }),
     cancel: () => {
       window.clearTimeout(autoTimer);
       cancelled = true;
       finished = true;
-      if (recorder.state !== 'inactive') {
+      if (activeRecorder.state !== 'inactive') {
         try {
-          recorder.stop();
+          activeRecorder.stop();
         } catch {
           // Ignore
         }

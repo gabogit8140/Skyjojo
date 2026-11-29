@@ -1,6 +1,10 @@
 import { Check, Mic, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { startVoiceBragRecorder, type ActiveVoiceRecorder } from '../../audio/voiceBrag';
+import {
+  startVoiceBragRecorder,
+  VoiceMicError,
+  type ActiveVoiceRecorder,
+} from '../../audio/voiceBrag';
 import { useI18n } from '../../i18n/LanguageContext';
 
 interface VoiceRecorderButtonProps {
@@ -60,10 +64,21 @@ export function VoiceRecorderButton({
       timerRef.current = window.setInterval(() => {
         setElapsedTenths((prev) => Math.min(50, prev + 1));
       }, 100);
-    } catch {
+    } catch (err) {
       setRecording(false);
-      setErrorText(lang === 'fr' ? 'Micro refusé' : 'Mic blocked');
-      window.setTimeout(() => setErrorText(null), 2800);
+      const code = err instanceof VoiceMicError ? err.code : 'BUSY';
+      if (code === 'PERMISSION_DENIED') {
+        setErrorText(
+          lang === 'fr'
+            ? 'Autorisez le micro (Réglages > Safari > Micro)'
+            : 'Allow mic in Settings > Safari > Microphone',
+        );
+      } else if (code === 'INSECURE_CONTEXT') {
+        setErrorText(lang === 'fr' ? 'HTTPS requis pour le micro' : 'HTTPS required for mic');
+      } else {
+        setErrorText(lang === 'fr' ? 'Micro indisponible' : 'Mic unavailable');
+      }
+      window.setTimeout(() => setErrorText(null), 4200);
     }
   };
 
@@ -99,7 +114,6 @@ export function VoiceRecorderButton({
           data-testid="btn-send-voice-clip"
           className="min-h-[36px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center gap-2 shadow-md"
         >
-          {/* Real-time 4-bar Microphone Volume Meter */}
           <span className="inline-flex items-end gap-[2px] h-3.5" aria-hidden="true">
             {BAR_THRESHOLDS.map((th, i) => {
               const active = micLevel >= th;
@@ -133,7 +147,12 @@ export function VoiceRecorderButton({
   return (
     <div className="inline-flex items-center gap-1 shrink-0">
       {errorText && (
-        <span className="text-[10px] font-bold text-rose-400 px-1">{errorText}</span>
+        <span
+          data-testid="voice-mic-error"
+          className="text-[10px] font-bold text-rose-400 px-1 max-w-[165px] truncate"
+        >
+          {errorText}
+        </span>
       )}
       <button
         type="button"

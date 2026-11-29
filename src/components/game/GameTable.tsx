@@ -31,6 +31,7 @@ import { useTableControls } from '../../hooks/useTableControls';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { ChatMessage, ReactionBroadcast, ReactionId } from '../../network/protocol';
 import { BrandMark } from '../common/BrandMark';
+import { InlineRoomNameEditor } from '../common/InlineRoomNameEditor';
 import { ChatDrawer } from './ChatDrawer';
 import { DesktopSidebar } from './DesktopSidebar';
 import { OpponentStrip } from './OpponentStrip';
@@ -45,6 +46,8 @@ import { TelescripteurBar } from './TelescripteurBar';
 interface GameTableProps {
   view: PlayerViewState;
   isHost: boolean;
+  roomName: string;
+  onRenameRoom: (newName: string) => void;
   showPassCurtain: boolean;
   chatMessages: ChatMessage[];
   activeReaction: ReactionBroadcast | null;
@@ -63,6 +66,8 @@ interface GameTableProps {
 export function GameTable({
   view,
   isHost,
+  roomName,
+  onRenameRoom,
   showPassCurtain,
   chatMessages,
   activeReaction,
@@ -296,6 +301,16 @@ export function GameTable({
             {t.game.roundShort}
             {view.roundNumber}
           </span>
+          {roomName && (
+            <div className="hidden md:inline-flex max-w-[160px]">
+              <InlineRoomNameEditor
+                roomName={roomName}
+                onRename={onRenameRoom}
+                testId="header-room-name"
+                compact
+              />
+            </div>
+          )}
           {view.rules.blitzMode && (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shrink-0">
               <Zap className="w-3 h-3 fill-current" />
@@ -551,6 +566,8 @@ export function GameTable({
           players={view.players}
           lastEvent={view.lastEvent}
           isHost={isHost}
+          roomName={roomName}
+          onRenameRoom={onRenameRoom}
           onNextRound={() => onIntent({ type: 'START_NEXT_ROUND' })}
           onRematch={() => onIntent({ type: 'REMATCH' })}
           onLeave={onLeave}
@@ -585,6 +602,8 @@ export function GameTable({
 
       <SettingsModal
         open={settingsOpen}
+        roomName={roomName}
+        onRenameRoom={onRenameRoom}
         helperEnabled={helperEnabled}
         onToggleHelper={() => setHelperEnabled((v) => !v)}
         onOpenRules={() => setRulesOpen(true)}
