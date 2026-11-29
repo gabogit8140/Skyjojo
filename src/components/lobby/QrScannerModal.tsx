@@ -1,6 +1,7 @@
-import { Camera, QrCode, X } from 'lucide-react';
+import { Camera, ImageUp, QrCode, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/LanguageContext';
+import { decodeInviteFromRgba, parseAnyInviteInput } from '../../network/invite';
 
 interface QrScannerModalProps {
   open: boolean;
@@ -8,20 +9,13 @@ interface QrScannerModalProps {
   onClose: () => void;
 }
 
-function parseScannedInvite(raw: string): { roomCode: string; passphrase: string } | null {
-  try {
-    const trimmed = raw.trim();
-    const hashIdx = trimmed.indexOf('#');
-    const queryPart = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : trimmed;
-    const params = new URLSearchParams(queryPart);
-    const roomCode = params.get('room')?.trim().toUpperCase();
-    const passphrase = params.get('pass')?.trim();
-    if (roomCode && passphrase && roomCode.length >= 4 && passphrase.length >= 4) {
-      return { roomCode, passphrase };
-    }
-    return null;
-  } catch {
-    return null;
+interface NativeBarcodeDetector {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+
+declare global {
+  interface Window {
+    BarcodeDetector?: new (options?: { formats?: string[] }) => NativeBarcodeDetector;
   }
 }
 
@@ -29,6 +23,7 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
   const { lang, t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
 
@@ -38,6 +33,24 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
     let active = true;
     let stream: MediaStream | null = null;
     let scanTimer: number | null = null;
+    let busy = false;
+
+    let nativeDetector: NativeBarcodeDetector | null = null;
+    if (typeof window !== 'undefined' && window.BarcodeDetector) {
+      try {
+        nativeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      } catch {
+        nativeDetector = null;
+      }
+    }
+
+    const finishWithMatch = (roomCode: string, passphrase: string) => {
+      if (!active) return;
+      active = false;
+      if (scanTimer !== null) window.clearInterval(scanTimer);
+      stream?.getTracks().forEach((tr) => tr.stop());
+      onScanned(roomCode, passphrase);
+    };
 
     const startCamera = async () => {
       setErrorMsg(null);
@@ -46,8 +59,8 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
       if (!navigator.mediaDevices?.getUserMedia) {
         setErrorMsg(
           lang === 'fr'
-            ? 'Caméra non disponible dans ce navigateur.'
-            : 'Camera is not available in this browser.',
+            ? 'Caméra non disponible dans ce navigateur. Utilisez le bouton photo ci-dessous.'
+            : 'Camera not available in this browser. Use the photo button below.',
         );
         setStarting(false);
         return;
@@ -57,7 +70,11 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
         const [{ default: jsQR }, mediaStream] = await Promise.all([
           import('jsqr'),
           navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
             audio: false,
           }),
         ]);
@@ -71,42 +88,70 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
         const video = videoRef.current;
         if (video) {
           video.srcObject = mediaStream;
+          video.setAttribute('playsinline', 'true');
           await video.play();
         }
         setStarting(false);
 
         scanTimer = window.setInterval(() => {
-          if (!active) return;
+          if (!active || busy) return;
           const v = videoRef.current;
           const c = canvasRef.current;
           if (!v || !c || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) return;
 
-          c.width = v.videoWidth;
-          c.height = v.videoHeight;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return;
+          busy = true;
+          void (async () => {
+            try {
+              // 1. Fast hardware BarcodeDetector pass when supported (Android Chrome / macOS / iOS 17+)
+              if (nativeDetector) {
+                try {
+                  const codes = await nativeDetector.detect(v);
+                  for (const item of codes) {
+                    if (item.rawValue) {
+                      const parsed = parseAnyInviteInput(item.rawValue);
+                      if (parsed) {
+                        finishWithMatch(parsed.roomCode, parsed.passphrase);
+                        return;
+                      }
+                    }
+                  }
+                } catch {
+                  // Fall through to universal jsQR pass
+                }
+              }
 
-          ctx.drawImage(v, 0, 0, c.width, c.height);
-          const imageData = ctx.getImageData(0, 0, c.width, c.height);
-          const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-            inversionAttempts: 'dontInvert',
-          });
-          if (decoded?.data) {
-            const parsed = parseScannedInvite(decoded.data);
-            if (parsed) {
-              active = false;
-              if (scanTimer !== null) window.clearInterval(scanTimer);
-              stream?.getTracks().forEach((tr) => tr.stop());
-              onScanned(parsed.roomCode, parsed.passphrase);
+              // 2. Universal downscaled jsQR pass (max 640px width = 8x faster & crisp on glossy screens)
+              const maxDim = 640;
+              const scale = Math.min(1, maxDim / Math.max(v.videoWidth, v.videoHeight));
+              const w = Math.max(1, Math.round(v.videoWidth * scale));
+              const h = Math.max(1, Math.round(v.videoHeight * scale));
+              c.width = w;
+              c.height = h;
+              const ctx = c.getContext('2d', { willReadFrequently: true });
+              if (!ctx) return;
+
+              ctx.drawImage(v, 0, 0, w, h);
+              const imageData = ctx.getImageData(0, 0, w, h);
+              const decoded = jsQR(imageData.data, w, h, {
+                inversionAttempts: 'attemptBoth',
+              });
+              if (decoded?.data) {
+                const parsed = parseAnyInviteInput(decoded.data);
+                if (parsed) {
+                  finishWithMatch(parsed.roomCode, parsed.passphrase);
+                }
+              }
+            } finally {
+              busy = false;
             }
-          }
-        }, 180);
+          })();
+        }, 140);
       } catch {
         if (!active) return;
         setErrorMsg(
           lang === 'fr'
-            ? 'Accès à la caméra refusé. Autorisez la caméra dans les réglages pour scanner le QR code.'
-            : 'Camera access denied. Allow camera permission in settings to scan the QR code.',
+            ? 'Accès caméra refusé. Autorisez la caméra ou importez une photo du QR code ci-dessous.'
+            : 'Camera access denied. Allow camera permission or pick a photo of the QR code below.',
         );
         setStarting(false);
       }
@@ -120,6 +165,44 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
       stream?.getTracks().forEach((tr) => tr.stop());
     };
   }, [lang, onScanned, open]);
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 900;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const parsed = await decodeInviteFromRgba(imgData.data, w, h);
+      if (parsed) {
+        onScanned(parsed.roomCode, parsed.passphrase);
+      } else {
+        setErrorMsg(
+          lang === 'fr'
+            ? 'Aucun QR code Skyjojo valide détecté sur cette image.'
+            : 'No valid Skyjojo room QR code found in that image.',
+        );
+      }
+    } catch {
+      setErrorMsg(
+        lang === 'fr'
+          ? 'Impossible de lire cette image.'
+          : 'Could not read that image.',
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   if (!open) return null;
 
@@ -169,9 +252,9 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
                 className="w-full h-full object-cover"
               />
               <canvas ref={canvasRef} className="hidden" />
-              {/* Scanning Reticle Overlay */}
+              {/* High-visibility Casino Scanning Reticle */}
               <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                <div className="w-48 h-48 rounded-2xl border-2 border-amber-300/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)]" />
+                <div className="w-52 h-52 rounded-2xl border-2 border-amber-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)]" />
               </div>
               {starting && (
                 <div className="absolute inset-0 flex items-center justify-center bg-slate-950/75 text-xs font-bold text-emerald-300">
@@ -181,10 +264,28 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
             </div>
           )}
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handlePhotoSelect(e)}
+            data-testid="input-qr-photo"
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            data-testid="btn-scan-qr-photo"
+            className="w-full min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center justify-center gap-2"
+          >
+            <ImageUp className="w-4 h-4 text-emerald-400" />
+            {lang === 'fr' ? 'Ou choisir une photo / capture du QR' : 'Or pick a QR photo / screenshot'}
+          </button>
+
           <p className="text-[11px] text-slate-400 text-center">
             {lang === 'fr'
-              ? 'Visez le QR code affiché sur l’écran de l’hôte pour remplir automatiquement le salon.'
-              : 'Point your camera at the host’s QR code to automatically fill in the room credentials.'}
+              ? 'Visez le QR code affiché sur l’écran de l’hôte : le salon est détecté instantanément.'
+              : 'Point at the host’s QR code — the room is recognized automatically.'}
           </p>
         </div>
       </div>

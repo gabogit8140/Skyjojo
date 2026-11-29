@@ -18,6 +18,8 @@ function SkyjojoShell() {
         <HomeScreen
           initialInvite={initialInvite}
           savedMatch={state.savedMatch}
+          savedRooms={state.savedRooms}
+          incomingPing={state.incomingPing}
           onCreateOnline={(hostName, rules) =>
             void actions.createOnlineRoom(hostName, undefined, undefined, rules)
           }
@@ -28,6 +30,12 @@ function SkyjojoShell() {
           onStartSoloBots={actions.startSoloVsBots}
           onResumeSaved={() => void actions.resumeSavedMatch()}
           onDeleteSaved={actions.deleteSavedMatch}
+          onReopenSavedRoom={(room, displayName) =>
+            void actions.reopenSavedRoom(room, displayName)
+          }
+          onDeleteSavedRoom={actions.deleteSavedRoom}
+          onNotifyRoom={actions.notifyRoomFriends}
+          onDismissPing={actions.dismissIncomingPing}
         />
       );
     }
@@ -96,6 +104,12 @@ function SkyjojoShell() {
           roomLocked={state.roomLocked}
           pendingPeers={state.pendingPeers}
           view={state.view}
+          chatMessages={state.chatMessages}
+          onSendChat={actions.sendChatMessage}
+          onSendReaction={actions.sendReaction}
+          onNotifyFriends={() =>
+            void actions.notifyRoomFriends(state.roomCode, state.passphrase)
+          }
           onApprove={actions.approvePendingPeer}
           onReject={actions.rejectPendingPeer}
           onKick={actions.kickPlayer}

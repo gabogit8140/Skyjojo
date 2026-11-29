@@ -16,6 +16,7 @@
     "canvas-confetti": "^1.9.3",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.511.0",
+    "mqtt": "^5.10.3",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

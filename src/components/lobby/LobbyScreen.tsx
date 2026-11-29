@@ -1,9 +1,11 @@
 import {
+  BellRing,
   Bot,
   Check,
   Copy,
   Lock,
   LogOut,
+  MessageCircle,
   Play,
   QrCode,
   Share2,
@@ -24,9 +26,11 @@ import {
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PendingPeer } from '../../network/admission';
 import { generateInviteQrDataUrl } from '../../network/invite';
+import type { ChatMessage, ReactionId } from '../../network/protocol';
 import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ChatDrawer } from '../game/ChatDrawer';
 
 interface LobbyScreenProps {
   roomCode: string;
@@ -36,6 +40,10 @@ interface LobbyScreenProps {
   roomLocked: boolean;
   pendingPeers: PendingPeer[];
   view: PlayerViewState;
+  chatMessages: ChatMessage[];
+  onSendChat: (text: string) => void;
+  onSendReaction: (reactionId: ReactionId) => void;
+  onNotifyFriends: () => void;
   onApprove: (peerId: string) => void;
   onReject: (peerId: string) => void;
   onKick: (playerId: string) => void;
@@ -54,6 +62,10 @@ export function LobbyScreen({
   roomLocked,
   pendingPeers,
   view,
+  chatMessages,
+  onSendChat,
+  onSendReaction,
+  onNotifyFriends,
   onApprove,
   onReject,
   onKick,
@@ -65,8 +77,18 @@ export function LobbyScreen({
 }: LobbyScreenProps) {
   const { lang, t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [pingSent, setPingSent] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenCount, setSeenCount] = useState(0);
+
+  const selfPlayer = view.players.find((p) => p.id === view.viewerId) ?? view.players[0];
+  const unreadCount = chatOpen ? 0 : Math.max(0, chatMessages.length - seenCount);
+
+  useEffect(() => {
+    if (chatOpen) setSeenCount(chatMessages.length);
+  }, [chatMessages.length, chatOpen]);
 
   useEffect(() => {
     if (!showQr || !inviteUrl) return;
@@ -118,6 +140,20 @@ export function LobbyScreen({
           <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-emerald-300">
             {roomCode}
           </div>
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            aria-label={t.game.chatTitle}
+            data-testid="btn-open-lobby-chat"
+            className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-400/60 flex items-center justify-center text-slate-200"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={onLeave}
@@ -193,6 +229,27 @@ export function LobbyScreen({
                   {showQr ? t.lobby.hideQr : t.lobby.showQr}
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onNotifyFriends();
+                  void handleCopy();
+                  setPingSent(true);
+                  window.setTimeout(() => setPingSent(false), 2600);
+                }}
+                data-testid="btn-notify-friends"
+                className="w-full min-h-[40px] rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-xs font-extrabold text-amber-200 flex items-center justify-center gap-1.5"
+              >
+                {pingSent ? <Check className="w-4 h-4 text-emerald-400" /> : <BellRing className="w-4 h-4" />}
+                {pingSent
+                  ? lang === 'fr'
+                    ? 'Alerte envoyée aux salons enregistrés + lien copié !'
+                    : 'Play-Again alert sent to saved rooms + link copied!'
+                  : lang === 'fr'
+                    ? 'Notifier le groupe pour rejouer'
+                    : 'Notify Saved Group to Play Again'}
+              </button>
 
               {showQr && qrUrl && (
                 <div className="flex flex-col items-center p-3 rounded-xl bg-white">
@@ -421,6 +478,17 @@ export function LobbyScreen({
           )}
         </div>
       </footer>
+
+      {selfPlayer && (
+        <ChatDrawer
+          open={chatOpen}
+          messages={chatMessages}
+          selfPlayerId={selfPlayer.id}
+          onSendMessage={onSendChat}
+          onSendReaction={onSendReaction}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
     </div>
   );
 }

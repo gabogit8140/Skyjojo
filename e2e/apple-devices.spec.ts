@@ -295,3 +295,87 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
   await page.getByTestId('btn-resume-saved').click();
   await expect(page.getByTestId('player-grid')).toBeVisible();
 });
+
+test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Chat -> Saved Room Ping', async ({
+  browser,
+}) => {
+  test.setTimeout(45_000);
+  const hostContext = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  const guestContext = await browser.newContext({ viewport: { width: 430, height: 932 } });
+
+  const hostPage = await hostContext.newPage();
+  const guestPage = await guestContext.newPage();
+
+  await hostPage.goto('/');
+  await guestPage.goto('/');
+
+  // 1. Host creates an online room
+  await hostPage.getByTestId('input-host-name').fill('Alice');
+  await hostPage.getByTestId('btn-create-room').click();
+  await expect(hostPage.getByTestId('btn-start-online-game')).toBeVisible({ timeout: 12_000 });
+
+  // Open QR Code in Host Lobby and extract the real PNG image bytes
+  await hostPage.getByRole('button', { name: /QR/i }).click();
+  const qrImg = hostPage.locator('img[alt="Room Invite QR Code"]');
+  await expect(qrImg).toBeVisible();
+  const dataUrl = await qrImg.getAttribute('src');
+  expect(dataUrl).toBeTruthy();
+  const base64Png = (dataUrl ?? '').split(',')[1] ?? '';
+  const qrBuffer = Buffer.from(base64Png, 'base64');
+
+  // 2. Guest enters name, opens QR Scanner modal, and scans the actual Host QR PNG!
+  await guestPage.getByTestId('tab-join').click();
+  await guestPage.getByTestId('input-guest-name').fill('Bob');
+  await guestPage.getByTestId('btn-scan-qr').click();
+  await expect(guestPage.getByTestId('qr-scanner-modal')).toBeVisible();
+
+  await guestPage.getByTestId('input-qr-photo').setInputFiles({
+    name: 'invite-qr.png',
+    mimeType: 'image/png',
+    buffer: qrBuffer,
+  });
+
+  // 3. Host receives Bob's encrypted JOIN_REQUEST in the Waiting Room & approves!
+  const approveBtn = hostPage.getByRole('button', { name: 'Approve Bob' });
+  await expect(approveBtn).toBeVisible({ timeout: 15_000 });
+  await approveBtn.click();
+
+  // Guest lands directly inside the synced Lobby!
+  await expect(guestPage.getByTestId('btn-open-lobby-chat')).toBeVisible({ timeout: 12_000 });
+
+  // 4. Live encrypted Table Chat between Host & Guest right inside the Lobby!
+  await guestPage.getByTestId('btn-open-lobby-chat').click();
+  await guestPage.getByTestId('input-chat-message').fill('Hello from QR scan!');
+  await guestPage.getByTestId('btn-send-chat').click();
+  await guestPage.getByTestId('btn-close-chat').click();
+
+  await hostPage.getByTestId('btn-open-lobby-chat').click();
+  await expect(hostPage.getByText('Hello from QR scan!')).toBeVisible({ timeout: 10_000 });
+  await hostPage.getByTestId('input-chat-message').fill('Welcome Bob!');
+  await hostPage.getByTestId('btn-send-chat').click();
+  await hostPage.getByTestId('btn-close-chat').click();
+
+  // 5. Host starts Round 1 and both browsers transition to GameTable!
+  await hostPage.getByTestId('btn-start-online-game').click();
+  await expect(hostPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
+  await expect(guestPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
+
+  // 6. Both return to Home Screen -> verify Saved Rooms & Live Play-Again Notification!
+  await guestPage.getByTestId('btn-open-settings').click();
+  await guestPage.getByTestId('btn-leave-game').click();
+  await expect(guestPage.getByTestId('saved-rooms-panel')).toBeVisible();
+
+  await hostPage.getByTestId('btn-open-settings').click();
+  await hostPage.getByTestId('btn-leave-game').click();
+  await expect(hostPage.getByTestId('saved-rooms-panel')).toBeVisible();
+
+  // Wait 1.2s for Guest's background Saved-Room wake subscription to connect, then Host pings!
+  await guestPage.waitForTimeout(1400);
+  await hostPage.locator('[data-testid^="btn-ping-room-"]').first().click();
+
+  await expect(guestPage.getByTestId('incoming-ping-banner')).toBeVisible({ timeout: 12_000 });
+  await expect(guestPage.getByText(/Alice wants to play again!/i)).toBeVisible();
+
+  await hostContext.close();
+  await guestContext.close();
+});

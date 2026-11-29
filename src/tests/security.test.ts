@@ -6,8 +6,13 @@ import { sanitizeStateForPlayer } from '../engine/sanitize';
 import { DisplayNameSchema, PassphraseSchema, RoomCodeSchema } from '../engine/schemas';
 import { DEFAULT_RULES } from '../engine/types';
 import { AdmissionController } from '../network/admission';
-import { deriveRoomTopic } from '../network/crypto';
-import { parseInviteHash } from '../network/invite';
+import {
+  decryptRoomPayload,
+  deriveRoomAesKey,
+  deriveRoomTopic,
+  encryptRoomPayload,
+} from '../network/crypto';
+import { buildInviteUrl, parseAnyInviteInput, parseInviteHash } from '../network/invite';
 import { MAX_WIRE_PAYLOAD_BYTES, parseClientMessage } from '../network/protocol';
 
 describe('Skyjojo Automated Security Checks', () => {
@@ -155,6 +160,22 @@ describe('Skyjojo Automated Security Checks', () => {
     expect(topic).toMatch(/^sj-[0-9a-f]{32}$/);
     expect(topic).not.toContain(code);
     expect(topic).not.toContain(pass);
+
+    // AES-256-GCM E2EE round-trip & tamper/wrong-key rejection
+    const key = await deriveRoomAesKey(code, pass);
+    const wrongKey = await deriveRoomAesKey(code, 'wrong-passphrase-99');
+    const cipher = await encryptRoomPayload(key, '{"type":"CHAT_SEND","text":"Hello!"}');
+    expect(cipher).not.toContain('Hello!');
+    expect(await decryptRoomPayload(key, cipher)).toBe('{"type":"CHAT_SEND","text":"Hello!"}');
+    expect(await decryptRoomPayload(wrongKey, cipher)).toBeNull();
+    expect(await decryptRoomPayload(key, `${cipher}tamper`)).toBeNull();
+
+    // QR / Invite URL parser supports canonical #join=...&k=... and full URLs
+    const parsedCanonical = parseAnyInviteInput(
+      'https://gabogit8140.github.io/Skyjojo/#join=SKY999&k=coral-fox-42',
+    );
+    expect(parsedCanonical).toEqual({ roomCode: 'SKY999', passphrase: 'coral-fox-42' });
+    expect(buildInviteUrl !== undefined).toBe(true);
 
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8');
     expect(html).toContain('http-equiv="Content-Security-Policy"');

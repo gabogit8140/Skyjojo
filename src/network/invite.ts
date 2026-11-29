@@ -17,12 +17,41 @@ export function buildInviteUrl(roomCode: string, passphrase: string): string {
   return `${base}#${params.toString()}`;
 }
 
-export function parseInviteHash(hash: string): InvitePayload | null {
-  const cleaned = hash.startsWith('#') ? hash.slice(1) : hash;
-  if (!cleaned) return null;
-  const params = new URLSearchParams(cleaned);
-  const rawCode = params.get('join');
-  const rawKey = params.get('k');
+/**
+ * Unified parser accepting:
+ * - `#join=CODE&k=PASS` (canonical Skyjojo invite URL or fragment)
+ * - `#room=CODE&pass=PASS` (legacy alias)
+ * - Full URLs (`https://.../#join=CODE&k=PASS` or `?join=CODE&k=PASS`)
+ * - Compact `CODE:PASS` QR payloads
+ */
+export function parseAnyInviteInput(raw: string): InvitePayload | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Try extracting `#fragment` or `?query` or direct `key=val` string
+  let candidateParams: URLSearchParams | null = null;
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx >= 0) {
+    candidateParams = new URLSearchParams(trimmed.slice(hashIdx + 1));
+  } else if (trimmed.includes('?')) {
+    candidateParams = new URLSearchParams(trimmed.slice(trimmed.indexOf('?') + 1));
+  } else if (trimmed.includes('=')) {
+    candidateParams = new URLSearchParams(trimmed.replace(/^#/, ''));
+  } else if (trimmed.includes(':') && !trimmed.startsWith('http')) {
+    const [rawC, rawK] = trimmed.split(':');
+    const cRes = RoomCodeSchema.safeParse(rawC?.trim().toUpperCase());
+    const kRes = PassphraseSchema.safeParse(rawK?.trim());
+    if (cRes.success && kRes.success) {
+      return { roomCode: cRes.data, passphrase: kRes.data };
+    }
+  }
+
+  if (!candidateParams) return null;
+
+  const rawCode = (candidateParams.get('join') ?? candidateParams.get('room'))
+    ?.trim()
+    .toUpperCase();
+  const rawKey = (candidateParams.get('k') ?? candidateParams.get('pass'))?.trim();
   if (!rawCode || !rawKey) return null;
 
   const codeResult = RoomCodeSchema.safeParse(rawCode);
@@ -35,15 +64,36 @@ export function parseInviteHash(hash: string): InvitePayload | null {
   };
 }
 
+export function parseInviteHash(hash: string): InvitePayload | null {
+  return parseAnyInviteInput(hash);
+}
+
 export async function generateInviteQrDataUrl(url: string): Promise<string> {
   const QRCode = await import('qrcode');
   return QRCode.toDataURL(url, {
-    width: 240,
-    margin: 2,
+    width: 280,
+    margin: 3,
     color: {
-      dark: '#0b1320',
-      light: '#f8fafc',
+      dark: '#000000',
+      light: '#ffffff',
     },
-    errorCorrectionLevel: 'M',
+    errorCorrectionLevel: 'H',
   });
+}
+
+/**
+ * Decodes a Skyjojo InvitePayload from raw RGBA pixel data using `jsqr`
+ * with `attemptBoth` polarity handling (works on both light & dark glossy screens).
+ */
+export async function decodeInviteFromRgba(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Promise<InvitePayload | null> {
+  const { default: jsQR } = await import('jsqr');
+  const decoded = jsQR(data, width, height, {
+    inversionAttempts: 'attemptBoth',
+  });
+  if (!decoded?.data) return null;
+  return parseAnyInviteInput(decoded.data);
 }

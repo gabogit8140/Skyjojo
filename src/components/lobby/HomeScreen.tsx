@@ -7,24 +7,33 @@ import {
 } from '../../engine/schemas';
 import { BLITZ_RULES, DEFAULT_RULES, type RuleConfig } from '../../engine/types';
 import { useI18n } from '../../i18n/LanguageContext';
-import type { InvitePayload } from '../../network/invite';
+import { parseAnyInviteInput, type InvitePayload } from '../../network/invite';
+import type { RoomWakePing } from '../../network/roomPing';
 import type { SavedMatch } from '../../storage/savedGame';
+import type { SavedRoom } from '../../storage/savedRooms';
 import { BrandMark } from '../common/BrandMark';
 import { InstallBanner } from '../common/InstallBanner';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { RulesModal } from '../game/RulesModal';
 import { QrScannerModal } from './QrScannerModal';
+import { SavedRoomsPanel } from './SavedRoomsPanel';
 
 interface HomeScreenProps {
   initialInvite: InvitePayload | null;
   savedMatch: SavedMatch | null;
+  savedRooms: SavedRoom[];
+  incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
   onCreateOnline: (hostName: string, rules: RuleConfig) => void;
   onJoinOnline: (guestName: string, roomCode: string, passphrase: string) => void;
   onStartLocal: (playerNames: string[], rules: RuleConfig) => void;
   onStartSoloBots: (playerName: string, botCount: number, rules: RuleConfig) => void;
   onResumeSaved: () => void;
   onDeleteSaved: () => void;
+  onReopenSavedRoom: (room: SavedRoom, customName?: string) => void;
+  onDeleteSavedRoom: (roomCode: string) => void;
+  onNotifyRoom: (roomCode: string, passphrase: string, senderName?: string) => Promise<void>;
+  onDismissPing: () => void;
 }
 
 type HomeTab = 'create' | 'join' | 'local';
@@ -32,12 +41,18 @@ type HomeTab = 'create' | 'join' | 'local';
 export function HomeScreen({
   initialInvite,
   savedMatch,
+  savedRooms,
+  incomingPing,
   onCreateOnline,
   onJoinOnline,
   onStartLocal,
   onStartSoloBots,
   onResumeSaved,
   onDeleteSaved,
+  onReopenSavedRoom,
+  onDeleteSavedRoom,
+  onNotifyRoom,
+  onDismissPing,
 }: HomeScreenProps) {
   const { lang, t } = useI18n();
   const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : 'create');
@@ -51,18 +66,20 @@ export function HomeScreen({
   const [localSpecialCards, setLocalSpecialCards] = useState<boolean>(true);
   const [localRowClear, setLocalRowClear] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [qrScannedBanner, setQrScannedBanner] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
   const handleRoomCodeChange = (raw: string) => {
-    // Support pasting a full invite URL directly inside the installed PWA
-    if (raw.includes('#') && raw.includes('room=')) {
-      const hashPart = raw.slice(raw.indexOf('#') + 1);
-      const params = new URLSearchParams(hashPart);
-      const parsedRoom = params.get('room');
-      const parsedPass = params.get('pass');
-      if (parsedRoom) setRoomCode(parsedRoom.trim().toUpperCase());
-      if (parsedPass) setPassphrase(parsedPass.trim());
+    const parsedInvite = parseAnyInviteInput(raw);
+    if (parsedInvite) {
+      setRoomCode(parsedInvite.roomCode);
+      setPassphrase(parsedInvite.passphrase);
+      setQrScannedBanner(
+        lang === 'fr'
+          ? `Salon ${parsedInvite.roomCode} détecté !`
+          : `Room ${parsedInvite.roomCode} detected!`,
+      );
       return;
     }
     setRoomCode(raw.toUpperCase());
@@ -148,6 +165,16 @@ export function HomeScreen({
           </div>
 
           <InstallBanner />
+
+          <SavedRoomsPanel
+            savedRooms={savedRooms}
+            incomingPing={incomingPing}
+            currentDisplayName={name}
+            onReopenRoom={(room) => onReopenSavedRoom(room, name)}
+            onDeleteRoom={onDeleteSavedRoom}
+            onNotifyRoom={onNotifyRoom}
+            onDismissPing={onDismissPing}
+          />
 
           {savedMatch && (
             <div
@@ -294,6 +321,14 @@ export function HomeScreen({
                 </label>
 
                 <p className="text-[11px] text-slate-400 leading-relaxed iphone-landscape-hide">{t.home.hostDesc}</p>
+                {qrScannedBanner && (
+                  <p
+                    data-testid="qr-scanned-banner"
+                    className="text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded-xl px-3 py-2 text-center"
+                  >
+                    {qrScannedBanner}
+                  </p>
+                )}
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
                 <button
                   type="submit"
@@ -352,6 +387,14 @@ export function HomeScreen({
                     />
                   </div>
                 </div>
+                {qrScannedBanner && (
+                  <p
+                    data-testid="qr-scanned-banner"
+                    className="text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded-xl px-3 py-2 text-center"
+                  >
+                    {qrScannedBanner}
+                  </p>
+                )}
                 {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
                 <button
                   type="button"
@@ -570,6 +613,16 @@ export function HomeScreen({
           setPassphrase(pass);
           setScannerOpen(false);
           setFormError(null);
+          const parsedName = DisplayNameSchema.safeParse(name);
+          if (parsedName.success) {
+            onJoinOnline(parsedName.data, code, pass);
+          } else {
+            setQrScannedBanner(
+              lang === 'fr'
+                ? `QR scanné (${code}) ! Entrez votre pseudo ci-dessus pour rejoindre.`
+                : `QR scanned (${code})! Enter your display name above to join.`,
+            );
+          }
         }}
         onClose={() => setScannerOpen(false)}
       />

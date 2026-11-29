@@ -29,11 +29,22 @@ import {
   type ReactionId,
 } from '../network/protocol';
 import {
+  sendRoomWakePing,
+  subscribeToSavedRoomPings,
+  type RoomWakePing,
+} from '../network/roomPing';
+import {
   clearSavedMatch,
   loadSavedMatch,
   saveMatchSnapshot,
   type SavedMatch,
 } from '../storage/savedGame';
+import {
+  loadSavedRooms,
+  removeSavedRoom,
+  upsertSavedRoom,
+  type SavedRoom,
+} from '../storage/savedRooms';
 
 export type SessionMode = 'idle' | 'online-host' | 'online-guest' | 'local';
 export type ConnectionStatus =
@@ -63,6 +74,8 @@ export interface GameSessionState {
   activeReaction: ReactionBroadcast | null;
   voiceEnabled: boolean;
   savedMatch: SavedMatch | null;
+  savedRooms: SavedRoom[];
+  incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
 }
 
 export function useGameSession() {
@@ -82,6 +95,11 @@ export function useGameSession() {
   const [activeReaction, setActiveReaction] = useState<ReactionBroadcast | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
   const [savedMatch, setSavedMatch] = useState<SavedMatch | null>(() => loadSavedMatch());
+  const [savedRooms, setSavedRooms] = useState<SavedRoom[]>(() => loadSavedRooms());
+  const [incomingPing, setIncomingPing] = useState<{
+    ping: RoomWakePing;
+    room: SavedRoom;
+  } | null>(null);
 
   const clientIdRef = useRef<string>(generateClientId());
   const p2pRef = useRef<P2PRoomHandle | null>(null);
@@ -143,6 +161,18 @@ export function useGameSession() {
       canonicalRef.current = nextState;
       setView(sanitizeStateForPlayer(nextState, selfIdRef.current));
       persistIfActive(nextState, 'online-host');
+
+      if (roomCredsRef.current.code && roomCredsRef.current.pass) {
+        setSavedRooms(
+          upsertSavedRoom({
+            roomCode: roomCredsRef.current.code,
+            passphrase: roomCredsRef.current.pass,
+            role: 'host',
+            selfName: selfNameRef.current,
+            memberNames: nextState.players.filter((p) => !p.isBot).map((p) => p.name),
+          }),
+        );
+      }
 
       const handle = p2pRef.current;
       if (!handle) return;
@@ -237,6 +267,15 @@ export function useGameSession() {
       selfNameRef.current = hostName;
       selfIdRef.current = hostId;
       roomCredsRef.current = { code, pass };
+      setSavedRooms(
+        upsertSavedRoom({
+          roomCode: code,
+          passphrase: pass,
+          role: 'host',
+          selfName: hostName,
+          memberNames: [hostName],
+        }),
+      );
       setSelfPlayerId(hostId);
       setRoomCode(code);
       setPassphrase(pass);
@@ -392,6 +431,7 @@ export function useGameSession() {
       const normalizedCode = code.trim().toUpperCase();
       const normalizedPass = pass.trim();
       selfNameRef.current = guestName;
+      roomCredsRef.current = { code: normalizedCode, pass: normalizedPass };
       setRoomCode(normalizedCode);
       setPassphrase(normalizedPass);
       setMode('online-guest');
@@ -468,6 +508,15 @@ export function useGameSession() {
               break;
             case 'STATE_SYNC':
               setView(msg.view);
+              setSavedRooms(
+                upsertSavedRoom({
+                  roomCode: normalizedCode,
+                  passphrase: normalizedPass,
+                  role: 'guest',
+                  selfName: guestName,
+                  memberNames: msg.view.players.map((p) => p.name),
+                }),
+              );
               break;
             case 'CHAT_BROADCAST':
               pushChatMessage(msg.message);
@@ -954,6 +1003,54 @@ export function useGameSession() {
     setSavedMatch(null);
   }, []);
 
+  const deleteSavedRoom = useCallback((code: string) => {
+    setSavedRooms(removeSavedRoom(code));
+  }, []);
+
+  const reopenSavedRoom = useCallback(
+    async (room: SavedRoom, customName?: string) => {
+      const displayName = (customName?.trim() || room.selfName || 'Player').slice(0, 20);
+      setIncomingPing(null);
+      if (room.role === 'host') {
+        await createOnlineRoom(displayName, room.roomCode, room.passphrase);
+        void sendRoomWakePing(room.roomCode, room.passphrase, displayName);
+      } else {
+        await joinOnlineRoom(displayName, room.roomCode, room.passphrase);
+      }
+    },
+    [createOnlineRoom, joinOnlineRoom],
+  );
+
+  const notifyRoomFriends = useCallback(
+    async (targetCode: string, targetPass: string, senderName?: string) => {
+      const who = (senderName?.trim() || selfNameRef.current || 'Host').slice(0, 20);
+      await sendRoomWakePing(targetCode, targetPass, who);
+    },
+    [],
+  );
+
+  const dismissIncomingPing = useCallback(() => {
+    setIncomingPing(null);
+  }, []);
+
+  // Listen for live encrypted Play-Again pings from Saved Rooms while on Home screen
+  useEffect(() => {
+    if (mode !== 'idle' || savedRooms.length === 0) return;
+    return subscribeToSavedRoomPings(savedRooms, (ping, room) => {
+      setIncomingPing({ ping, room });
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification('Skyjojo', {
+            body: `${ping.senderName} — Room ${ping.roomCode}`,
+            icon: './icons/icon-192.png',
+          });
+        } catch {
+          // Ignore browser notification restrictions
+        }
+      }
+    });
+  }, [mode, savedRooms]);
+
   const resumeSavedMatch = useCallback(async () => {
     const saved = loadSavedMatch();
     if (!saved) return;
@@ -1018,6 +1115,8 @@ export function useGameSession() {
       activeReaction,
       voiceEnabled,
       savedMatch,
+      savedRooms,
+      incomingPing,
     } satisfies GameSessionState,
     initialInvite,
     actions: {
@@ -1029,6 +1128,10 @@ export function useGameSession() {
       startOnlineGame,
       resumeSavedMatch,
       deleteSavedMatch,
+      reopenSavedRoom,
+      deleteSavedRoom,
+      notifyRoomFriends,
+      dismissIncomingPing,
       approvePendingPeer,
       rejectPendingPeer,
       kickPlayer,
