@@ -492,6 +492,7 @@ export function LobbyScreen({
           unreadCount={unreadCount}
           tickerEnabled={tickerEnabled}
           playingClipId={playingClipId}
+          alwaysVisible
           onToggleTicker={onToggleTicker}
           onPlayClip={onPlayClip}
           onSendReaction={onSendReaction}

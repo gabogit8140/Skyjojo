@@ -10,6 +10,7 @@ interface TelescripteurBarProps {
   unreadCount: number;
   tickerEnabled: boolean;
   playingClipId: string | null;
+  alwaysVisible?: boolean;
   onToggleTicker: () => void;
   onPlayClip: (msg: ChatMessage) => void;
   onSendReaction: (reactionId: ReactionId) => void;
@@ -35,6 +36,7 @@ export function TelescripteurBar({
   unreadCount,
   tickerEnabled,
   playingClipId,
+  alwaysVisible = false,
   onToggleTicker,
   onPlayClip,
   onSendReaction,
@@ -62,7 +64,9 @@ export function TelescripteurBar({
   return (
     <div
       data-testid="telescripteur-bar"
-      className="lg:hidden iphone-landscape-hide w-full max-w-md mx-auto rounded-2xl bg-slate-900/95 border border-slate-800 px-2.5 py-1.5 flex flex-col gap-1 shrink-0 shadow-lg"
+      className={`${
+        alwaysVisible ? 'w-full max-w-xl' : 'lg:hidden iphone-landscape-hide w-full max-w-md'
+      } mx-auto rounded-2xl bg-slate-900/95 border border-slate-800 px-2.5 py-1.5 flex flex-col gap-1 shrink-0 shadow-lg`}
     >
       {/* Row 1: Optional Always-Visible Téléscripteur Stream */}
       {tickerEnabled && (

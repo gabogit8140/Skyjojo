@@ -8,6 +8,15 @@ if (!rootEl) {
   throw new Error('Root element #root not found');
 }
 
+// Proactively refresh Service Worker when resuming an installed iOS Home Screen PWA
+if ('serviceWorker' in navigator) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void navigator.serviceWorker.getRegistration().then((reg) => reg?.update());
+    }
+  });
+}
+
 createRoot(rootEl).render(
   <StrictMode>
     <App />

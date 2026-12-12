@@ -299,12 +299,45 @@ test('Light & Dark Mode Toggle + Visual Rendering on iPhone 16 Pro Max & MacBook
 test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Chat -> Saved Room Ping', async ({
   browser,
 }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(60_000);
   const hostContext = await browser.newContext({ viewport: { width: 430, height: 932 } });
   const guestContext = await browser.newContext({ viewport: { width: 430, height: 932 } });
 
   const hostPage = await hostContext.newPage();
   const guestPage = await guestContext.newPage();
+
+  // Inject synthetic 2.2s 440Hz microphone stream on both Host and Guest to test real multi-chunk E2EE voice transport!
+  const installSyntheticMic = async (p: typeof hostPage) => {
+    await p.addInitScript(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            const ctx = new AudioContext();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.frequency.value = 440;
+            gain.gain.value = 0.35;
+            const dest = ctx.createMediaStreamDestination();
+            osc.connect(gain);
+            gain.connect(dest);
+            osc.start();
+            setTimeout(() => {
+              try {
+                osc.stop();
+                void ctx.close();
+              } catch {
+                // Ignore
+              }
+            }, 3500);
+            return dest.stream;
+          },
+        },
+      });
+    });
+  };
+  await installSyntheticMic(hostPage);
+  await installSyntheticMic(guestPage);
 
   await hostPage.goto('/');
   await guestPage.goto('/');
@@ -369,6 +402,20 @@ test('LIVE MULTIPLAYER E2E: Create Room -> Scan Actual QR Image -> Approve -> Ch
   await hostPage.getByTestId('btn-start-online-game').click();
   await expect(hostPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
   await expect(guestPage.getByTestId('player-grid')).toBeVisible({ timeout: 10_000 });
+
+  // 5B. LIVE MULTI-CHUNK ENCRYPTED AUDIO CHAT E2E: Guest records 1.3s voice clip (>20KB -> chunked QoS-1 WSS) -> Host receives & plays!
+  await guestPage.getByTestId('btn-walkie-talkie').click();
+  await expect(guestPage.getByTestId('btn-send-voice-clip')).toBeVisible();
+  await guestPage.waitForTimeout(1300);
+  await guestPage.getByTestId('btn-send-voice-clip').click();
+
+  const hostVoicePill = hostPage.locator('[data-testid^="ticker-voice-"]').first();
+  await expect(hostVoicePill).toBeVisible({ timeout: 12_000 });
+  await expect(hostVoicePill).toContainText('Bob');
+  await hostVoicePill.click();
+
+  const guestVoicePill = guestPage.locator('[data-testid^="ticker-voice-"]').first();
+  await expect(guestVoicePill).toBeVisible({ timeout: 12_000 });
 
   // 6. Both return to Home Screen -> verify Named Saved Rooms, Rename, & Live Play-Again Notification!
   await guestPage.getByTestId('btn-open-settings').click();

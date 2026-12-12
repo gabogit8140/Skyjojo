@@ -14,6 +14,7 @@ import {
 } from '../network/crypto';
 import { buildInviteUrl, parseAnyInviteInput, parseInviteHash } from '../network/invite';
 import { MAX_WIRE_PAYLOAD_BYTES, parseClientMessage } from '../network/protocol';
+import { dataUrlToArrayBuffer, encodeNormalizedWav16Base64 } from '../audio/voiceBrag';
 
 describe('Skyjojo Automated Security Checks', () => {
   it('ANTI-CHEAT: sanitizeStateForPlayer never leaks face-down values or other players Peek cards', () => {
@@ -182,5 +183,43 @@ describe('Skyjojo Automated Security Checks', () => {
     expect(html).toContain("object-src 'none'");
     expect(html).toContain('name="referrer" content="no-referrer"');
     expect(html).toContain('viewport-fit=cover');
+  });
+
+  it('AUDIO PIPELINE: normalizes quiet 48kHz mic input into loud 16-bit 8kHz PCM WAV valid over wire schema', () => {
+    const sampleRate = 48_000;
+    const durationSec = 3.5;
+    const quietInput = new Float32Array(Math.floor(sampleRate * durationSec));
+    for (let i = 0; i < quietInput.length; i += 1) {
+      // Simulate quiet iPhone mic (peak only 0.04 = -28 dBFS)
+      quietInput[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 0.04;
+    }
+
+    const wavDataUrl = encodeNormalizedWav16Base64(quietInput, sampleRate);
+    expect(wavDataUrl.startsWith('data:audio/wav;base64,')).toBe(true);
+
+    // Must pass strict Zod VOICE_SEND wire schema
+    const parsedWire = parseClientMessage({
+      type: 'VOICE_SEND',
+      audioDataUrl: wavDataUrl,
+      durationMs: 3500,
+    });
+    expect(parsedWire).not.toBeNull();
+
+    // Verify RIFF/WAVE 16-bit 8000 Hz header and boosted non-zero Int16 waveform amplitude!
+    const decoded = dataUrlToArrayBuffer(wavDataUrl);
+    expect(decoded).not.toBeNull();
+    const view = new DataView(decoded!.buffer);
+    expect(view.getUint16(20, true)).toBe(1); // Linear PCM
+    expect(view.getUint16(22, true)).toBe(1); // Mono
+    expect(view.getUint32(24, true)).toBe(8000); // 8000 Hz W3C baseline
+    expect(view.getUint16(34, true)).toBe(16); // 16-bit signed PCM
+
+    let maxInt16 = 0;
+    for (let off = 44; off + 2 <= view.byteLength; off += 2) {
+      const sample = Math.abs(view.getInt16(off, true));
+      if (sample > maxInt16) maxInt16 = sample;
+    }
+    // 0.04 * 10x boost = 0.40 * 32767 = ~13100 (loud & clear, never 0!)
+    expect(maxInt16).toBeGreaterThan(10_000);
   });
 });

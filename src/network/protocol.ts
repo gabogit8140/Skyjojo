@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DisplayNameSchema, PlayerIntentSchema, RoomNameSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
 
-export const MAX_WIRE_PAYLOAD_BYTES = 110_000;
+export const MAX_WIRE_PAYLOAD_BYTES = 160_000;
 
 export const ReactionIdSchema = z.enum(['fire', 'devil', 'cry', 'gg', 'ice', 'bolt']);
 export type ReactionId = z.infer<typeof ReactionIdSchema>;
@@ -17,9 +17,9 @@ export const ChatTextSchema = z
 export const VoiceDataUrlSchema = z
   .string()
   .min(32)
-  .max(98_000)
+  .max(140_000)
   .regex(
-    /^data:audio\/[a-zA-Z0-9.+-]+(?:;[^,]*)?;base64,[A-Za-z0-9+/=]+$/,
+    /^data:audio\/[a-zA-Z0-9.+-]+(?:;[^,]*)?;base64,[A-Za-z0-9+/=\s]+$/,
     'Invalid encoded audio clip',
   );
 

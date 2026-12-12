@@ -291,6 +291,16 @@ test('APPLE WEBKIT GATE 1: iOS AudioSession Strict Mic Check + Non-Zero Voice Am
   const voicePill = page.locator('[data-testid^="ticker-voice-"]').first();
   await expect(voicePill).toBeVisible({ timeout: 6000 });
   await voicePill.click();
+
+  // Also test Hold-to-Talk Walkie-Talkie mode (>= 550ms press-and-hold auto-sends on release)!
+  const walkieBtn = page.getByTestId('btn-walkie-talkie');
+  const box = await walkieBtn.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(620);
+  await page.mouse.up();
+  await expect(page.locator('[data-testid^="ticker-voice-"]')).toHaveCount(2, { timeout: 6000 });
 });
 
 test('APPLE WEBKIT GATE 2: Safari -> Installed PWA Invite Handoff & 1-Tap Clipboard Join', async ({
