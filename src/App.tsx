@@ -1,5 +1,7 @@
 import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
 import { BrandMark } from './components/common/BrandMark';
+import { Flip7Table } from './components/flip7/Flip7Table';
 import { GameTable } from './components/game/GameTable';
 import { SafeViewport } from './components/layout/SafeViewport';
 import { HomeScreen } from './components/lobby/HomeScreen';
@@ -11,8 +13,24 @@ import { ThemeProvider } from './theme/ThemeContext';
 function SkyjojoShell() {
   const { lang, t } = useI18n();
   const { state, initialInvite, actions } = useGameSession();
+  const [flip7Config, setFlip7Config] = useState<{
+    playerNames: string[];
+    vsBots: boolean;
+    botCount: number;
+  } | null>(null);
 
   const renderContent = () => {
+    if (flip7Config) {
+      return (
+        <Flip7Table
+          playerNames={flip7Config.playerNames}
+          vsBots={flip7Config.vsBots}
+          botCount={flip7Config.botCount}
+          onExit={() => setFlip7Config(null)}
+        />
+      );
+    }
+
     if (state.mode === 'idle') {
       return (
         <HomeScreen
@@ -28,6 +46,9 @@ function SkyjojoShell() {
           }
           onStartLocal={actions.startLocalGame}
           onStartSoloBots={actions.startSoloVsBots}
+          onStartFlip7={(playerNames, vsBots, botCount) =>
+            setFlip7Config({ playerNames, vsBots, botCount })
+          }
           onResumeSaved={() => void actions.resumeSavedMatch()}
           onDeleteSaved={actions.deleteSavedMatch}
           onReopenSavedRoom={(room, displayName) =>

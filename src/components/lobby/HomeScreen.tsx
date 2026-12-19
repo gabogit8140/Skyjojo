@@ -34,6 +34,7 @@ interface HomeScreenProps {
   ) => void;
   onStartLocal: (playerNames: string[], rules: RuleConfig) => void;
   onStartSoloBots: (playerName: string, botCount: number, rules: RuleConfig) => void;
+  onStartFlip7: (playerNames: string[], vsBots: boolean, botCount: number) => void;
   onResumeSaved: () => void;
   onDeleteSaved: () => void;
   onReopenSavedRoom: (room: SavedRoom, customName?: string) => void;
@@ -59,6 +60,7 @@ export function HomeScreen({
   onJoinOnline,
   onStartLocal,
   onStartSoloBots,
+  onStartFlip7,
   onResumeSaved,
   onDeleteSaved,
   onReopenSavedRoom,
@@ -751,9 +753,45 @@ export function HomeScreen({
                       : `Play vs ${botCount} Bot${botCount > 1 ? 's' : ''}`
                     : t.home.startLocalBtn}
                 </button>
+                <button
+                  type="button"
+                  data-testid="btn-start-flip7-local"
+                  onClick={() => {
+                    const defaultLabel = lang === 'fr' ? 'Joueur' : 'Player';
+                    if (vsBots) {
+                      onStartFlip7([name.trim() || `${defaultLabel} 1`], true, botCount);
+                    } else {
+                      onStartFlip7(
+                        localNames.map((n, i) => n.trim() || `${defaultLabel} ${i + 1}`),
+                        false,
+                        0,
+                      );
+                    }
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {lang === 'fr' ? 'Jouer à Flip 7' : 'Play Flip 7'}
+                </button>
               </form>
             )}
           </div>
+          <button
+            type="button"
+            data-testid="btn-quick-flip7"
+            onClick={() => {
+              const defaultLabel = lang === 'fr' ? 'Joueur' : 'Player';
+              onStartFlip7([name.trim() || `${defaultLabel} 1`], true, 3);
+            }}
+            className="w-full min-h-[44px] rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-rose-500/15 hover:from-amber-500/25 hover:to-rose-500/25 border border-amber-400/50 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
+          >
+            <Sparkles className="w-4 h-4 text-amber-400" />
+            <span>
+              {lang === 'fr'
+                ? 'Nouveau : Flip 7 (Stop ou Encore · 200 pts)'
+                : 'New Game: Flip 7 (Press-Your-Luck · 200 pts)'}
+            </span>
+          </button>
         </div>
       </div>
 
