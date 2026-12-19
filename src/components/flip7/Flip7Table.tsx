@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Flame,
   Hand,
   LogOut,
@@ -16,6 +17,7 @@ import {
   applyFlip7Intent,
   computeFlip7RoundScore,
   createFlip7Game,
+  getFlip7Progress,
   getValidActionTargets,
 } from '../../engine/flip7/rules';
 import type { Flip7GameState, Flip7Intent, Flip7PlayerState } from '../../engine/flip7/types';
@@ -24,6 +26,7 @@ import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { Flip7ModifierBadge, Flip7NumberCard } from './Flip7CardBadge';
+import { Flip7RulesModal } from './Flip7RulesModal';
 
 interface Flip7TableProps {
   playerNames: string[];
@@ -94,6 +97,7 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
     );
   });
   const [errorToast, setErrorToast] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const dispatch = (actorId: string, intent: Flip7Intent) => {
     setState((prev) => {
@@ -158,6 +162,16 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
           <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-bold text-slate-300">
             {lang === 'fr' ? 'Pioche' : 'Deck'}: {state.deck.length}
           </span>
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            aria-label={lang === 'fr' ? 'Règles de Flip 7' : 'Flip 7 Rules'}
+            data-testid="btn-flip7-rules"
+            className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400/60 flex items-center justify-center gap-1 text-xs font-bold text-amber-300"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span className="hidden sm:inline">{lang === 'fr' ? 'Règles' : 'Rules'}</span>
+          </button>
           <ThemeToggle />
           <LanguageToggle />
           <button
@@ -224,7 +238,17 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
                 </div>
                 <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
                   <div className="flex items-center gap-1 flex-wrap">
-                    <span>{opp.numbers.length}/7</span>
+                    <span>{getFlip7Progress(opp)}/7</span>
+                    {opp.wildCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-300">
+                        ✨×{opp.wildCount}
+                      </span>
+                    )}
+                    {opp.luckyBonus > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300">
+                        🍀+{opp.luckyBonus}
+                      </span>
+                    )}
                     {opp.modifiers.map((m, i) => (
                       <Flip7ModifierBadge key={`${m}-${i}`} modifier={m} />
                     ))}
@@ -307,16 +331,44 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
             </div>
           </div>
 
+          {/* Oracle Peek Banner */}
+          {state.peekedTop.length > 0 && isHumanActing && (
+            <div
+              data-testid="flip7-oracle-peek"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-fuchsia-950/70 border border-fuchsia-400/60 text-xs text-fuchsia-100 font-bold"
+            >
+              <span>🔮 {lang === 'fr' ? 'Prochaines cartes :' : 'Next cards:'}</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {state.peekedTop.map((c) => (
+                  <span
+                    key={c.id}
+                    className="px-2 py-0.5 rounded-lg bg-fuchsia-500/25 border border-fuchsia-300/60 text-white font-black"
+                  >
+                    {c.kind === 'number'
+                      ? c.value
+                      : c.kind === 'modifier'
+                        ? c.modifier === 'x2'
+                          ? '×2'
+                          : c.modifier
+                        : c.kind === 'action'
+                          ? c.action.toUpperCase()
+                          : c.magic.toUpperCase()}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Flip 7 Progress Bar */}
           <div className="flex items-center gap-2">
             <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-orange-500 transition-all duration-300"
-                style={{ width: `${Math.min(100, (focusPlayer.numbers.length / 7) * 100)}%` }}
+                style={{ width: `${Math.min(100, (getFlip7Progress(focusPlayer) / 7) * 100)}%` }}
               />
             </div>
             <span className="text-xs font-black text-amber-300 shrink-0">
-              {focusPlayer.numbers.length}/7
+              {getFlip7Progress(focusPlayer)}/7
             </span>
           </div>
 
@@ -333,12 +385,22 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
             )}
           </div>
 
-          {/* Modifiers */}
-          {focusPlayer.modifiers.length > 0 && (
+          {/* Modifiers & Magic Bonuses */}
+          {(focusPlayer.modifiers.length > 0 || focusPlayer.wildCount > 0 || focusPlayer.luckyBonus > 0) && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] font-bold uppercase text-slate-400">
                 {lang === 'fr' ? 'Bonus :' : 'Modifiers:'}
               </span>
+              {focusPlayer.wildCount > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/60">
+                  ✨ Wild ×{focusPlayer.wildCount}
+                </span>
+              )}
+              {focusPlayer.luckyBonus > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border bg-emerald-500/20 text-emerald-200 border-emerald-400/60">
+                  🍀 +{focusPlayer.luckyBonus}
+                </span>
+              )}
               {focusPlayer.modifiers.map((m, i) => (
                 <Flip7ModifierBadge key={`self-mod-${m}-${i}`} modifier={m} />
               ))}
@@ -469,6 +531,8 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
           {errorToast}
         </div>
       )}
+
+      <Flip7RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

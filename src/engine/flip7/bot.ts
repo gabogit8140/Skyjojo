@@ -1,4 +1,4 @@
-import { computeFlip7RoundScore, getValidActionTargets } from './rules';
+import { computeFlip7RoundScore, getFlip7Progress, getValidActionTargets } from './rules';
 import type { Flip7GameState, Flip7Intent } from './types';
 
 /**
@@ -35,7 +35,7 @@ export function computeFlip7BotIntent(
   const active = state.players[state.currentPlayerIndex];
   if (!active || active.id !== botId || active.status !== 'active') return null;
 
-  const uniqueCount = active.numbers.length;
+  const uniqueCount = getFlip7Progress(active);
   if (uniqueCount <= 2) return { type: 'HIT' };
 
   const currentScore = computeFlip7RoundScore(active);

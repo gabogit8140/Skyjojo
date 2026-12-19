@@ -21,6 +21,10 @@ const FLAT_MODIFIER_VALUES: Record<Exclude<Flip7Modifier, 'x2'>, number> = {
   '+10': 10,
 };
 
+export function getFlip7Progress(player: Flip7PlayerState): number {
+  return player.numbers.length + player.wildCount;
+}
+
 export function computeFlip7RoundScore(player: Flip7PlayerState): number {
   if (player.status === 'busted') return 0;
   const numSum = player.numbers.reduce((acc, n) => acc + n, 0);
@@ -30,12 +34,13 @@ export function computeFlip7RoundScore(player: Flip7PlayerState): number {
     0,
   );
   const bonus = player.achievedFlip7 ? FLIP7_BONUS_POINTS : 0;
-  return numSum * (hasX2 ? 2 : 1) + flatSum + bonus;
+  return numSum * (hasX2 ? 2 : 1) + flatSum + player.luckyBonus + bonus;
 }
 
 export function createFlip7Game(
   seeds: ReadonlyArray<{ id: string; name: string; isHost: boolean; isBot?: boolean }>,
   targetScore = FLIP7_TARGET_SCORE,
+  magicEnabled = true,
 ): Flip7GameState {
   const players: Flip7PlayerState[] = seeds.map((s) => ({
     id: s.id,
@@ -45,6 +50,9 @@ export function createFlip7Game(
     numbers: [],
     numberCards: [],
     modifiers: [],
+    magicCards: [],
+    wildCount: 0,
+    luckyBonus: 0,
     secondChance: false,
     status: 'active',
     roundScores: [],
@@ -56,10 +64,12 @@ export function createFlip7Game(
     phase: 'PLAYING',
     roundNumber: 0,
     targetScore,
+    magicEnabled,
     players,
     currentPlayerIndex: 0,
     deck: [],
     discardPile: [],
+    peekedTop: [],
     pendingAction: null,
     lastEvent: 'New Flip 7 game ready!',
     lastRoundSummary: null,
@@ -76,10 +86,12 @@ function cloneState(state: Flip7GameState): Flip7GameState {
       numbers: [...p.numbers],
       numberCards: [...p.numberCards],
       modifiers: [...p.modifiers],
+      magicCards: [...p.magicCards],
       roundScores: [...p.roundScores],
     })),
     deck: [...state.deck],
     discardPile: [...state.discardPile],
+    peekedTop: [...state.peekedTop],
     pendingAction: state.pendingAction ? { ...state.pendingAction } : null,
   };
 }
@@ -163,7 +175,7 @@ function applyDrawnCardToPlayer(
   target: Flip7PlayerState,
   card: Flip7Card,
   allowActionPrompt: boolean,
-): 'ok' | 'busted' | 'flip7' | 'pending_action' | 'saved' {
+): 'ok' | 'busted' | 'flip7' | 'pending_action' | 'keep_turn' | 'saved' {
   if (card.kind === 'number') {
     if (target.numbers.includes(card.value)) {
       if (target.secondChance) {
@@ -179,18 +191,63 @@ function applyDrawnCardToPlayer(
     }
     target.numbers.push(card.value);
     target.numberCards.push(card);
-    if (target.numbers.length >= 7) {
+    const prog = getFlip7Progress(target);
+    if (prog >= 7) {
       target.achievedFlip7 = true;
       state.lastEvent = `🎉 ${target.name} hit FLIP 7! (+15 bonus)`;
       return 'flip7';
     }
-    state.lastEvent = `${target.name} flipped a ${card.value} (${target.numbers.length}/7).`;
+    state.lastEvent = `${target.name} flipped a ${card.value} (${prog}/7).`;
     return 'ok';
   }
 
   if (card.kind === 'modifier') {
     target.modifiers.push(card.modifier);
     state.lastEvent = `${target.name} grabbed modifier ${card.modifier}!`;
+    return 'ok';
+  }
+
+  if (card.kind === 'magic') {
+    target.magicCards.push(card.magic);
+    if (card.magic === 'wild') {
+      target.wildCount += 1;
+      const prog = getFlip7Progress(target);
+      if (prog >= 7) {
+        target.achievedFlip7 = true;
+        state.lastEvent = `✨ ${target.name} drew WILD and hit FLIP 7! (+15 bonus)`;
+        return 'flip7';
+      }
+      state.lastEvent = `✨ ${target.name} drew a WILD Star (${prog}/7 — never busts)!`;
+      return 'ok';
+    }
+    if (card.magic === 'lucky_bonus') {
+      target.luckyBonus += 5;
+      state.lastEvent = `🍀 ${target.name} drew LUCKY +5 bonus points!`;
+      return 'ok';
+    }
+    if (card.magic === 'oracle') {
+      state.peekedTop = state.deck.slice(-2).reverse();
+      state.lastEvent = `🔮 ${target.name} cast ORACLE and peeks at the next ${state.peekedTop.length} card(s)!`;
+      return allowActionPrompt ? 'keep_turn' : 'ok';
+    }
+    if (card.magic === 'swap_high') {
+      const oppWithCards = state.players.find(
+        (p) => p.id !== target.id && p.status === 'active' && p.numbers.length > 0,
+      );
+      if (oppWithCards && target.numbers.length > 0) {
+        const selfMin = Math.min(...target.numbers);
+        const oppMax = Math.max(...oppWithCards.numbers);
+        if (oppMax > selfMin && !target.numbers.includes(oppMax) && !oppWithCards.numbers.includes(selfMin)) {
+          target.numbers[target.numbers.indexOf(selfMin)] = oppMax;
+          oppWithCards.numbers[oppWithCards.numbers.indexOf(oppMax)] = selfMin;
+          state.lastEvent = `🔄 ${target.name} swapped their ${selfMin} for ${oppWithCards.name}'s ${oppMax}!`;
+          return 'ok';
+        }
+      }
+      target.luckyBonus += 3;
+      state.lastEvent = `🔄 ${target.name} cast SWAP HIGH (+3 bonus pts)!`;
+      return 'ok';
+    }
     return 'ok';
   }
 
@@ -229,9 +286,10 @@ export function startFlip7Round(base: Flip7GameState): Flip7GameState {
   state.phase = 'PLAYING';
   state.roundNumber += 1;
   state.pendingAction = null;
+  state.peekedTop = [];
   state.lastRoundSummary = null;
   if (state.deck.length < state.players.length * 2) {
-    state.deck = createFlip7Deck();
+    state.deck = createFlip7Deck(state.magicEnabled);
     state.discardPile = [];
   }
 
@@ -239,6 +297,9 @@ export function startFlip7Round(base: Flip7GameState): Flip7GameState {
     p.numbers = [];
     p.numberCards = [];
     p.modifiers = [];
+    p.magicCards = [];
+    p.wildCount = 0;
+    p.luckyBonus = 0;
     p.secondChance = false;
     p.status = 'active';
     p.achievedFlip7 = false;
@@ -305,8 +366,9 @@ export function applyFlip7Intent(
         roundNumber: 0,
         players: resetPlayers,
         winnerId: null,
-        deck: createFlip7Deck(),
+        deck: createFlip7Deck(state.magicEnabled),
         discardPile: [],
+        peekedTop: [],
       }),
     };
   }
@@ -371,9 +433,14 @@ export function applyFlip7Intent(
   }
 
   if (intent.type === 'STAY') {
-    if (currentPlayer.numbers.length === 0 && currentPlayer.modifiers.length === 0) {
+    if (
+      currentPlayer.numbers.length === 0 &&
+      currentPlayer.modifiers.length === 0 &&
+      currentPlayer.wildCount === 0
+    ) {
       return { ok: false, error: 'Draw at least one card before staying.' };
     }
+    state.peekedTop = [];
     currentPlayer.status = 'stayed';
     const banked = computeFlip7RoundScore(currentPlayer);
     state.lastEvent = `${currentPlayer.name} stayed and banked ${banked} pts!`;
@@ -382,12 +449,13 @@ export function applyFlip7Intent(
   }
 
   if (intent.type === 'HIT') {
+    state.peekedTop = [];
     const card = drawCard(state);
     if (!card) {
       return { ok: false, error: 'No cards left in deck.' };
     }
     const outcome = applyDrawnCardToPlayer(state, currentPlayer, card, true);
-    if (outcome === 'pending_action') {
+    if (outcome === 'pending_action' || outcome === 'keep_turn') {
       return { ok: true, state };
     }
     advanceTurn(state);

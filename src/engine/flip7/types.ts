@@ -1,10 +1,12 @@
 export type Flip7Modifier = '+2' | '+4' | '+6' | '+8' | '+10' | 'x2';
 export type Flip7Action = 'freeze' | 'flip3' | 'second_chance';
+export type Flip7Magic = 'oracle' | 'wild' | 'lucky_bonus' | 'swap_high';
 
 export type Flip7Card =
   | { id: string; kind: 'number'; value: number }
   | { id: string; kind: 'modifier'; modifier: Flip7Modifier }
-  | { id: string; kind: 'action'; action: Flip7Action };
+  | { id: string; kind: 'action'; action: Flip7Action }
+  | { id: string; kind: 'magic'; magic: Flip7Magic };
 
 export type Flip7PlayerStatus = 'active' | 'stayed' | 'frozen' | 'busted';
 
@@ -18,6 +20,9 @@ export interface Flip7PlayerState {
   numbers: number[];
   numberCards: Flip7Card[];
   modifiers: Flip7Modifier[];
+  magicCards: Flip7Magic[];
+  wildCount: number;
+  luckyBonus: number;
   secondChance: boolean;
   status: Flip7PlayerStatus;
   roundScores: number[];
@@ -41,10 +46,12 @@ export interface Flip7GameState {
   phase: Flip7Phase;
   roundNumber: number;
   targetScore: number;
+  magicEnabled: boolean;
   players: Flip7PlayerState[];
   currentPlayerIndex: number;
   deck: Flip7Card[];
   discardPile: Flip7Card[];
+  peekedTop: Flip7Card[];
   pendingAction: Flip7PendingAction | null;
   lastEvent: string;
   lastRoundSummary: Flip7RoundSummary | null;
