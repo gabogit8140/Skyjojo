@@ -12,7 +12,10 @@ if (!rootEl) {
 if ('serviceWorker' in navigator) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      void navigator.serviceWorker.getRegistration().then((reg) => reg?.update());
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.update())
+        .catch(() => {});
     }
   });
 }

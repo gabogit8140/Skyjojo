@@ -24,8 +24,13 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onScannedRef = useRef(onScanned);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
+
+  useEffect(() => {
+    onScannedRef.current = onScanned;
+  }, [onScanned]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,7 +54,7 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
       active = false;
       if (scanTimer !== null) window.clearInterval(scanTimer);
       stream?.getTracks().forEach((tr) => tr.stop());
-      onScanned(roomCode, passphrase);
+      onScannedRef.current(roomCode, passphrase);
     };
 
     const startCamera = async () => {
@@ -163,15 +168,19 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
       active = false;
       if (scanTimer !== null) window.clearInterval(scanTimer);
       stream?.getTracks().forEach((tr) => tr.stop());
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
     };
-  }, [lang, onScanned, open]);
+  }, [lang, open]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg(null);
+    let bitmap: ImageBitmap | null = null;
     try {
-      const bitmap = await createImageBitmap(file);
+      bitmap = await createImageBitmap(file);
       const maxDim = 900;
       const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
       const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -185,7 +194,7 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
       const imgData = ctx.getImageData(0, 0, w, h);
       const parsed = await decodeInviteFromRgba(imgData.data, w, h);
       if (parsed) {
-        onScanned(parsed.roomCode, parsed.passphrase);
+        onScannedRef.current(parsed.roomCode, parsed.passphrase);
       } else {
         setErrorMsg(
           lang === 'fr'
@@ -200,6 +209,7 @@ export function QrScannerModal({ open, onScanned, onClose }: QrScannerModalProps
           : 'Could not read that image.',
       );
     } finally {
+      bitmap?.close();
       e.target.value = '';
     }
   };

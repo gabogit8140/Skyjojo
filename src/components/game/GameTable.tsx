@@ -148,7 +148,12 @@ export function GameTable({
   const secondsLeft = useTableControls({
     view,
     isMyTurn,
-    disabled: rulesOpen || showPassCurtain,
+    disabled:
+      rulesOpen ||
+      settingsOpen ||
+      chatOpen ||
+      inspectedOpponentId !== null ||
+      showPassCurtain,
     onIntent,
   });
 

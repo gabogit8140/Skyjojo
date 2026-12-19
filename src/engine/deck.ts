@@ -52,14 +52,19 @@ const SPECIAL_DISTRIBUTION: ReadonlyArray<{
   { action: 'freeze', value: 0, count: 2 },
 ];
 
+function createOpaqueCardId(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function createDeck(rules: RuleConfig): Card[] {
   const cards: Card[] = [];
-  let seq = 1;
 
   for (const entry of CLASSIC_DISTRIBUTION) {
     for (let i = 0; i < entry.count; i += 1) {
       cards.push({
-        id: `c-${seq++}`,
+        id: `c-${createOpaqueCardId()}`,
         value: entry.value,
         action: null,
         faceUp: false,
@@ -71,7 +76,7 @@ export function createDeck(rules: RuleConfig): Card[] {
     for (const entry of SPECIAL_DISTRIBUTION) {
       for (let i = 0; i < entry.count; i += 1) {
         cards.push({
-          id: `s-${entry.action}-${seq++}`,
+          id: `c-${createOpaqueCardId()}`,
           value: entry.value,
           action: entry.action,
           faceUp: false,

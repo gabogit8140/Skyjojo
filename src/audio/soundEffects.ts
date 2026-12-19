@@ -1,20 +1,9 @@
+import { getUnlockedAudioContext } from './voiceBrag';
+
 const SOUND_KEY = 'skyjojo-sfx';
 
-let audioCtx: AudioContext | null = null;
-
 function getContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  if (!audioCtx) {
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    audioCtx = new Ctor();
-  }
-  if (audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {});
-  }
-  return audioCtx;
+  return getUnlockedAudioContext();
 }
 
 export function isSoundEnabled(): boolean {

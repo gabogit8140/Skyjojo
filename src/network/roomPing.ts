@@ -95,23 +95,46 @@ export function subscribeToSavedRoomPings(
   let disposed = false;
   const clients: MqttClient[] = [];
   const seenIds = new Set<string>();
+  const seenQueue: string[] = [];
+
+  const rememberSeen = (id: string): boolean => {
+    if (seenIds.has(id)) return false;
+    seenIds.add(id);
+    seenQueue.push(id);
+    if (seenQueue.length > 300) {
+      const oldest = seenQueue.shift();
+      if (oldest) seenIds.delete(oldest);
+    }
+    return true;
+  };
 
   void (async () => {
-    const entries = await Promise.all(
-      rooms.map(async (room) => {
-        const [roomTopic, aesKey] = await Promise.all([
-          deriveRoomTopic(room.roomCode, room.passphrase),
-          deriveRoomAesKey(room.roomCode, room.passphrase),
-        ]);
-        return {
-          room,
-          wakeTopic: `skyjojo/v3/${roomTopic}/wake`,
-          aesKey,
-        };
-      }),
-    );
+    let entries: Array<{ room: SavedRoom; wakeTopic: string; aesKey: CryptoKey }>;
+    try {
+      const settled = await Promise.allSettled(
+        rooms.map(async (room) => {
+          const [roomTopic, aesKey] = await Promise.all([
+            deriveRoomTopic(room.roomCode, room.passphrase),
+            deriveRoomAesKey(room.roomCode, room.passphrase),
+          ]);
+          return {
+            room,
+            wakeTopic: `skyjojo/v3/${roomTopic}/wake`,
+            aesKey,
+          };
+        }),
+      );
+      entries = settled
+        .filter(
+          (r): r is PromiseFulfilledResult<{ room: SavedRoom; wakeTopic: string; aesKey: CryptoKey }> =>
+            r.status === 'fulfilled',
+        )
+        .map((r) => r.value);
+    } catch {
+      return;
+    }
 
-    if (disposed) return;
+    if (disposed || entries.length === 0) return;
 
     const topicMap = new Map(entries.map((e) => [e.wakeTopic, e]));
 
@@ -142,8 +165,7 @@ export function subscribeToSavedRoomPings(
           try {
             const parsed = WakePingSchema.safeParse(JSON.parse(plain));
             if (!parsed.success) return;
-            if (seenIds.has(parsed.data.id)) return;
-            seenIds.add(parsed.data.id);
+            if (!rememberSeen(parsed.data.id)) return;
             // Ignore our own pings if display name matches & sent within 5s
             if (
               parsed.data.senderName === entry.room.selfName &&

@@ -4,6 +4,7 @@ const TARGET_WAV_RATE = 8000; // W3C Web Audio mandatory baseline (8000..96000 H
 
 let sharedAudioCtx: AudioContext | null = null;
 let activeSourceNode: AudioBufferSourceNode | null = null;
+let activeCleanup: (() => void) | null = null;
 let fallbackAudioEl: HTMLAudioElement | null = null;
 let unlockInstalled = false;
 
@@ -44,7 +45,7 @@ async function ensureContextRunning(ctx: AudioContext, timeoutMs = 400): Promise
   return isContextRunning(ctx);
 }
 
-function getUnlockedAudioContext(): AudioContext | null {
+export function getUnlockedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!sharedAudioCtx || (sharedAudioCtx.state as string) === 'closed') {
     const Ctor =
@@ -126,8 +127,14 @@ export function setVoiceMuted(muted: boolean): void {
 }
 
 export function stopActiveVoicePlayback(): void {
+  if (activeCleanup) {
+    const fn = activeCleanup;
+    activeCleanup = null;
+    fn();
+  }
   if (activeSourceNode) {
     try {
+      activeSourceNode.onended = null;
       activeSourceNode.stop();
     } catch {
       // Ignore
@@ -136,6 +143,8 @@ export function stopActiveVoicePlayback(): void {
   }
   if (fallbackAudioEl) {
     try {
+      fallbackAudioEl.onended = null;
+      fallbackAudioEl.onerror = null;
       fallbackAudioEl.pause();
     } catch {
       // Ignore
@@ -250,11 +259,15 @@ export function playVoiceClip(
       audio.volume = 1.0;
       audio.setAttribute('playsinline', 'true');
       fallbackAudioEl = audio;
+      const safetyTimer = window.setTimeout(() => cleanup(), MAX_CLIP_MS + 1500);
       const cleanup = () => {
+        window.clearTimeout(safetyTimer);
+        if (activeCleanup === cleanup) activeCleanup = null;
         URL.revokeObjectURL(blobUrl);
         if (fallbackAudioEl === audio) fallbackAudioEl = null;
         finish();
       };
+      activeCleanup = cleanup;
       audio.onended = cleanup;
       audio.onerror = cleanup;
       void audio.play().catch(cleanup);
@@ -304,13 +317,19 @@ export function playVoiceClip(
 
       activeSourceNode = source;
       const safetyTimer = window.setTimeout(() => {
+        if (activeCleanup === cleanupSource) activeCleanup = null;
         if (activeSourceNode === source) activeSourceNode = null;
         finish();
       }, Math.ceil(audioBuffer.duration * 1000) + 600);
+      const cleanupSource = () => {
+        window.clearTimeout(safetyTimer);
+        if (activeCleanup === cleanupSource) activeCleanup = null;
+        if (activeSourceNode === source) activeSourceNode = null;
+      };
+      activeCleanup = cleanupSource;
 
       source.onended = () => {
-        window.clearTimeout(safetyTimer);
-        if (activeSourceNode === source) activeSourceNode = null;
+        cleanupSource();
         finish();
       };
       source.start(0);
@@ -505,6 +524,8 @@ export async function startVoiceBragRecorder(options: {
   let finished = false;
   let meterTimer: number | null = null;
   let meterSource: MediaStreamAudioSourceNode | null = null;
+  let analyserNode: AnalyserNode | null = null;
+  let silentGainNode: GainNode | null = null;
   let scriptNode: ScriptProcessorNode | null = null;
   const pcmChunks: Float32Array[] = [];
 
@@ -518,12 +539,13 @@ export async function startVoiceBragRecorder(options: {
   if (ctx) {
     try {
       meterSource = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      meterSource.connect(analyser);
-      const samples = new Uint8Array(analyser.fftSize);
+      analyserNode = ctx.createAnalyser();
+      analyserNode.fftSize = 256;
+      meterSource.connect(analyserNode);
+      const samples = new Uint8Array(analyserNode.fftSize);
       meterTimer = window.setInterval(() => {
-        analyser.getByteTimeDomainData(samples);
+        if (!analyserNode) return;
+        analyserNode.getByteTimeDomainData(samples);
         let sumSq = 0;
         for (let i = 0; i < samples.length; i += 1) {
           const centered = ((samples[i] ?? 128) - 128) / 128;
@@ -540,11 +562,11 @@ export async function startVoiceBragRecorder(options: {
           const input = e.inputBuffer.getChannelData(0);
           pcmChunks.push(new Float32Array(input));
         };
-        const silentGain = ctx.createGain();
-        silentGain.gain.value = 0;
+        silentGainNode = ctx.createGain();
+        silentGainNode.gain.value = 0;
         meterSource.connect(scriptNode);
-        scriptNode.connect(silentGain);
-        silentGain.connect(ctx.destination);
+        scriptNode.connect(silentGainNode);
+        silentGainNode.connect(ctx.destination);
       }
     } catch {
       // Fallback to MediaRecorder below if stream is synthetic
@@ -577,12 +599,17 @@ export async function startVoiceBragRecorder(options: {
       meterTimer = null;
     }
     try {
+      if (scriptNode) scriptNode.onaudioprocess = null;
       scriptNode?.disconnect();
+      silentGainNode?.disconnect();
+      analyserNode?.disconnect();
       meterSource?.disconnect();
     } catch {
       // Ignore
     }
     stream.getTracks().forEach((t) => t.stop());
+    // Restore default audio routing so iOS WebKit PWAs play back through the loudspeaker, not earpiece
+    setIosAudioSession('auto');
     // Re-wake AudioContext after stopping mic tracks on iOS WebKit!
     if (ctx && !isContextRunning(ctx)) {
       void ctx.resume().catch(() => {});

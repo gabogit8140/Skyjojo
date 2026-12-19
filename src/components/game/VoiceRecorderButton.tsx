@@ -33,6 +33,7 @@ export function VoiceRecorderButton({
   const pressStartedAtRef = useRef<number | null>(null);
   const startingRef = useRef<boolean>(false);
   const suppressNextClickRef = useRef<boolean>(false);
+  const pendingReleaseSendRef = useRef<boolean>(false);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -74,6 +75,23 @@ export function VoiceRecorderButton({
         },
       });
       recorderRef.current = rec;
+      if (pendingReleaseSendRef.current) {
+        pendingReleaseSendRef.current = false;
+        recorderRef.current = null;
+        setEncoding(true);
+        try {
+          const clip = await rec.stopAndEncode();
+          if (clip) {
+            onSendVoice(clip.audioDataUrl, clip.durationMs);
+          } else {
+            showNotice(lang === 'fr' ? 'Vocal trop court' : 'Voice clip too short');
+          }
+        } finally {
+          setEncoding(false);
+        }
+        return;
+      }
+      suppressNextClickRef.current = false;
       setRecording(true);
       setElapsedTenths(0);
       timerRef.current = window.setInterval(() => {
@@ -81,6 +99,8 @@ export function VoiceRecorderButton({
       }, 100);
     } catch (err) {
       pressStartedAtRef.current = null;
+      pendingReleaseSendRef.current = false;
+      suppressNextClickRef.current = false;
       setRecording(false);
       const code = err instanceof VoiceMicError ? err.code : 'BUSY';
       if (code === 'PERMISSION_DENIED') {
@@ -121,9 +141,14 @@ export function VoiceRecorderButton({
     }
   };
 
+  const handlePointerUpRef = useRef<() => void>(() => {});
+  const handlePointerCancelRef = useRef<() => void>(() => {});
+
   const handleCancel = () => {
     clearTimer();
     pressStartedAtRef.current = null;
+    pendingReleaseSendRef.current = false;
+    suppressNextClickRef.current = false;
     recorderRef.current?.cancel();
     recorderRef.current = null;
     setRecording(false);
@@ -134,20 +159,53 @@ export function VoiceRecorderButton({
 
   // Seamless dual UX:
   // - Quick tap (< 480ms): starts hands-free recording; tap "Send" when done!
-  // - Press & hold (>= 480ms): walkie-talkie mode; releasing finger auto-sends immediately!
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || recording || encoding) return;
-    pressStartedAtRef.current = Date.now();
-    suppressNextClickRef.current = true;
-    void handleStart();
-  };
-
+  // - Press & hold (>= 480ms): walkie-talkie mode; releasing finger anywhere on screen auto-sends!
   const handlePointerUp = () => {
     const started = pressStartedAtRef.current;
     pressStartedAtRef.current = null;
-    if (started !== null && Date.now() - started >= HOLD_TO_SEND_THRESHOLD_MS && recorderRef.current) {
-      void handleSend();
+    if (started === null) return;
+    const heldMs = Date.now() - started;
+    if (heldMs >= HOLD_TO_SEND_THRESHOLD_MS) {
+      if (recorderRef.current) {
+        void handleSend();
+      } else if (startingRef.current) {
+        pendingReleaseSendRef.current = true;
+      }
     }
+  };
+
+  const handlePointerCancel = () => {
+    pressStartedAtRef.current = null;
+    pendingReleaseSendRef.current = false;
+    suppressNextClickRef.current = false;
+  };
+
+  handlePointerUpRef.current = handlePointerUp;
+  handlePointerCancelRef.current = handlePointerCancel;
+
+  useEffect(() => {
+    const onGlobalPointerUp = () => {
+      if (pressStartedAtRef.current !== null) {
+        handlePointerUpRef.current();
+      }
+    };
+    const onGlobalPointerCancel = () => {
+      handlePointerCancelRef.current();
+    };
+    window.addEventListener('pointerup', onGlobalPointerUp);
+    window.addEventListener('pointercancel', onGlobalPointerCancel);
+    return () => {
+      window.removeEventListener('pointerup', onGlobalPointerUp);
+      window.removeEventListener('pointercancel', onGlobalPointerCancel);
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || recording || encoding) return;
+    pressStartedAtRef.current = Date.now();
+    pendingReleaseSendRef.current = false;
+    suppressNextClickRef.current = true;
+    void handleStart();
   };
 
   const handleClick = () => {

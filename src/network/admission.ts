@@ -9,6 +9,7 @@ export interface PendingPeer {
 
 export interface ApprovedPeer {
   peerId: string;
+  clientId?: string;
   playerId: string;
   displayName: string;
 }
@@ -30,6 +31,7 @@ export class AdmissionController {
   private approved = new Map<string, ApprovedPeer>();
   private pending = new Map<string, PendingPeer>();
   private kickedPeers = new Set<string>();
+  private kickedClientIds = new Set<string>();
   private rateCounters = new Map<string, { windowStart: number; count: number }>();
   private locked = false;
   private maxPlayers: number;
@@ -62,13 +64,24 @@ export class AdmissionController {
     clientId: string,
     currentTotalPlayers: number,
   ): JoinDecision {
-    if (this.kickedPeers.has(peerId)) {
+    if (this.kickedPeers.has(peerId) || this.kickedClientIds.has(clientId)) {
       return { status: 'rejected', reason: 'You were removed from this room by the host.' };
     }
 
     const existingApproved = this.approved.get(peerId);
     if (existingApproved) {
       return { status: 'already_approved', entry: existingApproved };
+    }
+
+    // Rebind approval seamlessly if the same clientId reconnects with a fresh peerId
+    for (const [oldPeerId, entry] of this.approved.entries()) {
+      if (entry.clientId && entry.clientId === clientId) {
+        this.approved.delete(oldPeerId);
+        const rebound: ApprovedPeer = { ...entry, peerId };
+        this.approved.set(peerId, rebound);
+        this.pending.delete(peerId);
+        return { status: 'already_approved', entry: rebound };
+      }
     }
 
     if (this.locked) {
@@ -84,6 +97,13 @@ export class AdmissionController {
       return { status: 'rejected', reason: 'Invalid player name.' };
     }
 
+    // Deduplicate pending requests from the same clientId so stale peerIds never pile up
+    for (const [oldPeerId, pendingEntry] of this.pending.entries()) {
+      if (pendingEntry.clientId === clientId && oldPeerId !== peerId) {
+        this.pending.delete(oldPeerId);
+      }
+    }
+
     const entry: PendingPeer = {
       peerId,
       clientId,
@@ -94,12 +114,16 @@ export class AdmissionController {
     return { status: 'pending', entry };
   }
 
-  public approvePeer(peerId: string): ApprovedPeer | null {
+  public approvePeer(peerId: string, currentTotalPlayers?: number): ApprovedPeer | null {
     const pending = this.pending.get(peerId);
     if (!pending) return null;
+    if (typeof currentTotalPlayers === 'number' && currentTotalPlayers >= this.maxPlayers) {
+      return null;
+    }
     this.pending.delete(peerId);
     const approved: ApprovedPeer = {
       peerId,
+      clientId: pending.clientId,
       playerId: `p-${pending.clientId.slice(0, 12)}`,
       displayName: pending.displayName,
     };
@@ -113,9 +137,12 @@ export class AdmissionController {
 
   public kickPeer(peerId: string): ApprovedPeer | null {
     const removed = this.approved.get(peerId) ?? null;
+    const removedPending = this.pending.get(peerId) ?? null;
     this.approved.delete(peerId);
     this.pending.delete(peerId);
     this.kickedPeers.add(peerId);
+    if (removed?.clientId) this.kickedClientIds.add(removed.clientId);
+    if (removedPending?.clientId) this.kickedClientIds.add(removedPending.clientId);
     return removed;
   }
 

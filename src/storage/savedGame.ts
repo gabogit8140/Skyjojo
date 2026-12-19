@@ -77,6 +77,26 @@ const SavedMatchSchema = z.object({
     winnerId: z.string().nullable(),
     turnStartedAt: z.number(),
   }),
+}).superRefine((val, ctx) => {
+  if (val.mode === 'online-host' && (!val.roomCode || !val.passphrase)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Online saved match requires roomCode and passphrase',
+    });
+  }
+  const { phase, players, currentPlayerIndex } = val.gameState;
+  if (phase !== 'LOBBY' && players.length === 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Active saved match must contain players',
+    });
+  }
+  if (phase === 'PLAYING' && currentPlayerIndex >= players.length) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'currentPlayerIndex out of bounds',
+    });
+  }
 });
 
 export interface SavedMatch {

@@ -71,7 +71,10 @@ export function sanitizeStateForPlayer(
     deckCount: state.deck.length,
     discardTop: state.discardPile[state.discardPile.length - 1] ?? null,
     discardCount: state.discardPile.length,
-    drawnCard: state.drawnCard ? { ...state.drawnCard } : null,
+    drawnCard:
+      state.drawnCard && (isViewerCurrent || state.drawnFrom === 'discard')
+        ? { ...state.drawnCard }
+        : null,
     drawnFrom: state.drawnFrom,
     endingPlayerId: state.endingPlayerId,
     pendingSwapOwnIndex: isViewerCurrent ? state.pendingSwapOwnIndex : null,

@@ -98,6 +98,23 @@ const QUICK_REACTION_LABELS: Record<ReactionId, string> = {
   bolt: '⚡ Your move!',
 };
 
+const CLIENT_ID_STORAGE_KEY = 'skyjojo-client-id-v1';
+
+function loadOrCreateClientId(): string {
+  if (typeof window === 'undefined') return generateClientId();
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{12,64}$/.test(existing)) {
+      return existing;
+    }
+    const fresh = generateClientId();
+    window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, fresh);
+    return fresh;
+  } catch {
+    return generateClientId();
+  }
+}
+
 export function useGameSession() {
   const [mode, setMode] = useState<SessionMode>('idle');
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
@@ -130,9 +147,14 @@ export function useGameSession() {
     room: SavedRoom;
   } | null>(null);
 
-  const clientIdRef = useRef<string>(generateClientId());
+  const clientIdRef = useRef<string>(loadOrCreateClientId());
   const p2pRef = useRef<P2PRoomHandle | null>(null);
+  const sessionEpochRef = useRef<number>(0);
   const joinRetryTimerRef = useRef<number | null>(null);
+  const pendingJoinTimeoutsRef = useRef<number[]>([]);
+  const [initialInvite, setInitialInvite] = useState(() =>
+    parseInviteHash(typeof window !== 'undefined' ? window.location.hash : ''),
+  );
   const localAudioStreamRef = useRef<MediaStream | null>(null);
   const peerAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const roomCredsRef = useRef<{ code: string; pass: string; name: string }>({
@@ -260,10 +282,15 @@ export function useGameSession() {
   }, []);
 
   const disconnect = useCallback(() => {
+    sessionEpochRef.current += 1;
     if (joinRetryTimerRef.current !== null) {
       window.clearInterval(joinRetryTimerRef.current);
       joinRetryTimerRef.current = null;
     }
+    for (const tid of pendingJoinTimeoutsRef.current) {
+      window.clearTimeout(tid);
+    }
+    pendingJoinTimeoutsRef.current = [];
     stopLocalAudio();
     for (const audio of peerAudioElementsRef.current.values()) {
       audio.srcObject = null;
@@ -290,7 +317,32 @@ export function useGameSession() {
 
   useEffect(() => {
     installGlobalAudioUnlock();
+    const handleHashChange = () => {
+      const parsed = parseInviteHash(window.location.hash);
+      if (parsed) {
+        setInitialInvite(parsed);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
     return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      sessionEpochRef.current += 1;
+      if (joinRetryTimerRef.current !== null) {
+        window.clearInterval(joinRetryTimerRef.current);
+        joinRetryTimerRef.current = null;
+      }
+      for (const tid of pendingJoinTimeoutsRef.current) {
+        window.clearTimeout(tid);
+      }
+      pendingJoinTimeoutsRef.current = [];
+      if (localAudioStreamRef.current) {
+        localAudioStreamRef.current.getTracks().forEach((t) => t.stop());
+        localAudioStreamRef.current = null;
+      }
+      for (const audio of peerAudioElementsRef.current.values()) {
+        audio.srcObject = null;
+      }
+      peerAudioElementsRef.current.clear();
       p2pRef.current?.leave();
     };
   }, []);
@@ -304,6 +356,7 @@ export function useGameSession() {
       customRoomName?: string,
     ) => {
       disconnect();
+      const myEpoch = sessionEpochRef.current;
       const code = customCode?.trim().toUpperCase() || generateRoomCode();
       const pass = customPass?.trim() || generatePassphrase();
       const label = customRoomName?.trim() || `${hostName}'s Room`;
@@ -341,11 +394,13 @@ export function useGameSession() {
 
       const handle = await connectP2PRoom(code, pass, {
         onPeerStream: (peerId, stream) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           if (admission.isAuthorized(peerId)) {
             attachPeerAudio(peerId, stream);
           }
         },
         onPeerLeave: (peerId) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           removePeerAudio(peerId);
           const approved = admission.handlePeerDisconnect(peerId);
           setPendingPeers(admission.listPending());
@@ -360,6 +415,7 @@ export function useGameSession() {
           }
         },
         onClientMessage: (peerId, msg) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           if (!admission.checkRateLimit(peerId)) return;
 
           if (msg.type === 'JOIN_REQUEST') {
@@ -387,13 +443,13 @@ export function useGameSession() {
                 roomName: roomCredsRef.current.name || undefined,
               });
               if (canonicalRef.current) {
-                p2pRef.current?.sendToPeer(peerId, {
-                  type: 'STATE_SYNC',
-                  view: sanitizeStateForPlayer(
-                    canonicalRef.current,
-                    decision.entry.playerId,
+                const reconnectedState: GameState = {
+                  ...canonicalRef.current,
+                  players: canonicalRef.current.players.map((p) =>
+                    p.id === decision.entry.playerId ? { ...p, connected: true } : p,
                   ),
-                });
+                };
+                broadcastHostState(reconnectedState);
               }
               return;
             }
@@ -523,15 +579,23 @@ export function useGameSession() {
         },
       });
 
+      if (sessionEpochRef.current !== myEpoch) {
+        handle.leave();
+        return;
+      }
       p2pRef.current = handle;
       setStatus('connected');
+      if (!handle.isConnected()) {
+        showToast('Reconnecting to relay brokers…');
+      }
     },
-    [broadcastHostState, disconnect],
+    [attachPeerAudio, broadcastHostState, disconnect, pushChatMessage, removePeerAudio, showToast, triggerReaction],
   );
 
   const joinOnlineRoom = useCallback(
     async (guestName: string, code: string, pass: string, initialRoomName?: string) => {
       disconnect();
+      const myEpoch = sessionEpochRef.current;
       const normalizedCode = code.trim().toUpperCase();
       const normalizedPass = pass.trim();
       const cleanInitialName = initialRoomName?.trim() || '';
@@ -546,6 +610,7 @@ export function useGameSession() {
 
       let activeHandle: P2PRoomHandle | null = null;
       let handshakeResolved = false;
+      let pinnedHostPeerId: string | null = null;
 
       const clearRetry = () => {
         if (joinRetryTimerRef.current !== null) {
@@ -567,23 +632,32 @@ export function useGameSession() {
 
       const handle = await connectP2PRoom(normalizedCode, normalizedPass, {
         onPeerStream: (peerId, stream) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           attachPeerAudio(peerId, stream);
         },
         onPeerLeave: (peerId) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           removePeerAudio(peerId);
         },
         onPeerJoin: (peerId) => {
+          if (sessionEpochRef.current !== myEpoch) return;
           const target = activeHandle ?? p2pRef.current;
           if (target && !handshakeResolved) {
-            // Slight delay ensures the WebRTC data channel is open before sending JOIN_REQUEST
-            window.setTimeout(() => {
-              if (!handshakeResolved) sendJoin(target, peerId);
+            // Slight delay ensures the channel is open before sending JOIN_REQUEST
+            const tid = window.setTimeout(() => {
+              if (!handshakeResolved && sessionEpochRef.current === myEpoch) {
+                sendJoin(target, peerId);
+              }
             }, 180);
+            pendingJoinTimeoutsRef.current.push(tid);
           }
         },
-        onHostMessage: (_peerId, msg) => {
+        onHostMessage: (peerId, msg) => {
+          if (sessionEpochRef.current !== myEpoch) return;
+          if (pinnedHostPeerId && peerId !== pinnedHostPeerId) return;
           switch (msg.type) {
             case 'JOIN_PENDING':
+              pinnedHostPeerId = peerId;
               handshakeResolved = true;
               clearRetry();
               if (msg.roomName) {
@@ -594,6 +668,7 @@ export function useGameSession() {
               setStatusMessage(msg.hostName);
               break;
             case 'JOIN_APPROVED':
+              pinnedHostPeerId = peerId;
               handshakeResolved = true;
               clearRetry();
               if (msg.roomName) {
@@ -609,16 +684,28 @@ export function useGameSession() {
             case 'JOIN_REJECTED':
               handshakeResolved = true;
               clearRetry();
+              stopLocalAudio();
+              for (const audio of peerAudioElementsRef.current.values()) {
+                audio.srcObject = null;
+              }
+              peerAudioElementsRef.current.clear();
               setStatus('rejected');
               setStatusMessage(msg.reason);
               p2pRef.current?.leave();
+              p2pRef.current = null;
               break;
             case 'KICKED':
               handshakeResolved = true;
               clearRetry();
+              stopLocalAudio();
+              for (const audio of peerAudioElementsRef.current.values()) {
+                audio.srcObject = null;
+              }
+              peerAudioElementsRef.current.clear();
               setStatus('kicked');
               setStatusMessage(msg.reason);
               p2pRef.current?.leave();
+              p2pRef.current = null;
               break;
             case 'STATE_SYNC':
               setView(msg.view);
@@ -651,13 +738,17 @@ export function useGameSession() {
         },
       });
 
+      if (sessionEpochRef.current !== myEpoch) {
+        handle.leave();
+        return;
+      }
       activeHandle = handle;
       p2pRef.current = handle;
       sendJoin(handle);
 
       // Periodic handshake retry while connecting so late-opening WebRTC channels always connect
       joinRetryTimerRef.current = window.setInterval(() => {
-        if (handshakeResolved || !p2pRef.current) {
+        if (handshakeResolved || !p2pRef.current || sessionEpochRef.current !== myEpoch) {
           clearRetry();
           return;
         }
@@ -671,9 +762,28 @@ export function useGameSession() {
 
   const approvePendingPeer = useCallback(
     (peerId: string) => {
-      const approved = admissionRef.current.approvePeer(peerId);
+      if (!canonicalRef.current) return;
+      if (canonicalRef.current.phase !== 'LOBBY') {
+        admissionRef.current.rejectPeer(peerId);
+        setPendingPeers(admissionRef.current.listPending());
+        p2pRef.current?.sendToPeer(peerId, {
+          type: 'JOIN_REJECTED',
+          reason: 'A match is already in progress.',
+        });
+        return;
+      }
+      const approved = admissionRef.current.approvePeer(
+        peerId,
+        canonicalRef.current.players.length,
+      );
       setPendingPeers(admissionRef.current.listPending());
-      if (!approved || !canonicalRef.current) return;
+      if (!approved) {
+        p2pRef.current?.sendToPeer(peerId, {
+          type: 'JOIN_REJECTED',
+          reason: 'Room is full (max 8 players).',
+        });
+        return;
+      }
 
       const exists = canonicalRef.current.players.some(
         (p) => p.id === approved.playerId,
@@ -731,20 +841,42 @@ export function useGameSession() {
         .find((p) => p.playerId === playerId);
       if (targetPeer) {
         admissionRef.current.kickPeer(targetPeer.peerId);
+        removePeerAudio(targetPeer.peerId);
         p2pRef.current?.sendToPeer(targetPeer.peerId, {
           type: 'KICKED',
           reason: 'You were removed from the room by the host.',
         });
       }
       if (!canonicalRef.current) return;
+      const state = canonicalRef.current;
+      const removedIdx = state.players.findIndex((p) => p.id === playerId);
+      if (removedIdx < 0) return;
+
+      const remainingPlayers = state.players.filter((p) => p.id !== playerId);
+      let nextCurrentIdx = state.currentPlayerIndex;
+      if (remainingPlayers.length === 0) {
+        nextCurrentIdx = 0;
+      } else if (removedIdx < state.currentPlayerIndex) {
+        nextCurrentIdx = state.currentPlayerIndex - 1;
+      } else if (state.currentPlayerIndex >= remainingPlayers.length) {
+        nextCurrentIdx = 0;
+      }
+
+      const nextEndingId =
+        state.endingPlayerId === playerId ? null : state.endingPlayerId;
+      const nextFinalTurns = state.finalTurnsTaken.filter((id) => id !== playerId);
+
       const nextState: GameState = {
-        ...canonicalRef.current,
-        players: canonicalRef.current.players.filter((p) => p.id !== playerId),
+        ...state,
+        players: remainingPlayers,
+        currentPlayerIndex: nextCurrentIdx,
+        endingPlayerId: nextEndingId,
+        finalTurnsTaken: nextFinalTurns,
         lastEvent: 'A player was removed by the host.',
       };
       broadcastHostState(nextState);
     },
-    [broadcastHostState],
+    [broadcastHostState, removePeerAudio],
   );
 
   const toggleRoomLock = useCallback(() => {
@@ -1016,8 +1148,29 @@ export function useGameSession() {
         broadcastHostState(res.state);
       } else {
         canonicalRef.current = res.state;
-        const viewer = selfIdRef.current || res.state.players[0]?.id || '';
-        setView(sanitizeStateForPlayer(res.state, viewer));
+        const humanPlayers = res.state.players.filter((p) => !p.isBot);
+        const isSoloVsBots = humanPlayers.length === 1;
+        let nextViewerId = selfIdRef.current || res.state.players[0]?.id || '';
+        if (isSoloVsBots) {
+          nextViewerId = humanPlayers[0]?.id ?? nextViewerId;
+        } else if (res.state.phase === 'PLAYING') {
+          const activeP = res.state.players[res.state.currentPlayerIndex];
+          if (activeP && !activeP.isBot) {
+            nextViewerId = activeP.id;
+          }
+        }
+        if (
+          !isSoloVsBots &&
+          nextViewerId !== selfIdRef.current &&
+          res.state.phase !== 'ROUND_END' &&
+          res.state.phase !== 'GAME_END'
+        ) {
+          setShowPassCurtain(true);
+        }
+        selfIdRef.current = nextViewerId;
+        setLocalActiveViewerId(nextViewerId);
+        setSelfPlayerId(nextViewerId);
+        setView(sanitizeStateForPlayer(res.state, nextViewerId));
         persistIfActive(res.state, 'local');
       }
     }, remainingMs);
@@ -1178,6 +1331,7 @@ export function useGameSession() {
       return;
     }
     try {
+      const myEpoch = sessionEpochRef.current;
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -1186,8 +1340,12 @@ export function useGameSession() {
         },
         video: false,
       });
+      if (sessionEpochRef.current !== myEpoch || !p2pRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       localAudioStreamRef.current = stream;
-      p2pRef.current?.addAudioStream(stream);
+      p2pRef.current.addAudioStream(stream);
       setVoiceEnabled(true);
     } catch {
       showToast('Microphone permission denied.');
@@ -1316,6 +1474,7 @@ export function useGameSession() {
 
     // Resume online-host room with exact saved Room Code, Passphrase, and GameState
     await createOnlineRoom(saved.hostName, saved.roomCode, saved.passphrase);
+    if (canonicalRef.current === null) return;
     const restoredOnline: GameState = {
       ...saved.gameState,
       players: saved.gameState.players.map((p) => ({
@@ -1331,10 +1490,6 @@ export function useGameSession() {
 
   const inviteUrl =
     roomCode && passphrase ? buildInviteUrl(roomCode, passphrase, roomName) : '';
-
-  const initialInvite = parseInviteHash(
-    typeof window !== 'undefined' ? window.location.hash : '',
-  );
 
   return {
     state: {

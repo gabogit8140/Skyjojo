@@ -36,7 +36,8 @@ export function useTableControls({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (disabled || !isMyTurn) return;
+      if (disabled || !isMyTurn || view.phase !== 'PLAYING') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       const key = e.key.toLowerCase();
@@ -54,7 +55,7 @@ export function useTableControls({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [disabled, isMyTurn, onIntent, view.discardTop, view.drawnFrom, view.turnStep]);
+  }, [disabled, isMyTurn, onIntent, view.discardTop, view.drawnFrom, view.phase, view.turnStep]);
 
   return secondsLeft;
 }

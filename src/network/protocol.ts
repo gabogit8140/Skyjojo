@@ -83,6 +83,91 @@ export type HostToClientMessage =
   | { type: 'ROOM_NAME_BROADCAST'; roomName: string }
   | { type: 'ERROR_NOTICE'; message: string };
 
+const ChatMessageSchema = z.object({
+  id: z.string().min(1).max(64),
+  senderId: z.string().min(1).max(64),
+  senderName: z.string().min(1).max(40),
+  text: z.string().max(240),
+  timestamp: z.number(),
+  audioDataUrl: VoiceDataUrlSchema.optional(),
+  durationMs: z.number().int().min(150).max(8000).optional(),
+  reactionId: ReactionIdSchema.optional(),
+});
+
+const ReactionBroadcastSchema = z.object({
+  id: z.string().min(1).max(64),
+  senderId: z.string().min(1).max(64),
+  senderName: z.string().min(1).max(40),
+  reactionId: ReactionIdSchema,
+});
+
+export const HostToClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('JOIN_PENDING'),
+    hostName: z.string().min(1).max(40),
+    roomName: RoomNameSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('JOIN_APPROVED'),
+    playerId: z.string().min(1).max(64),
+    roomLocked: z.boolean(),
+    roomName: RoomNameSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('JOIN_REJECTED'),
+    reason: z.string().max(200),
+  }),
+  z.object({
+    type: z.literal('KICKED'),
+    reason: z.string().max(200),
+  }),
+  z.object({
+    type: z.literal('STATE_SYNC'),
+    view: z.record(z.unknown()),
+  }),
+  z.object({
+    type: z.literal('CHAT_BROADCAST'),
+    message: ChatMessageSchema,
+  }),
+  z.object({
+    type: z.literal('REACTION_BROADCAST'),
+    reaction: ReactionBroadcastSchema,
+  }),
+  z.object({
+    type: z.literal('ROOM_NAME_BROADCAST'),
+    roomName: RoomNameSchema,
+  }),
+  z.object({
+    type: z.literal('ERROR_NOTICE'),
+    message: z.string().max(240),
+  }),
+]);
+
+export function parseHostMessage(raw: unknown): HostToClientMessage | null {
+  try {
+    const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    if (!serialized || serialized.length > MAX_WIRE_PAYLOAD_BYTES) {
+      return null;
+    }
+    const parsedJson: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const result = HostToClientMessageSchema.safeParse(parsedJson);
+    if (!result.success) return null;
+    if (result.data.type === 'STATE_SYNC') {
+      const v = result.data.view;
+      if (
+        typeof v.phase !== 'string' ||
+        typeof v.viewerId !== 'string' ||
+        !Array.isArray(v.players)
+      ) {
+        return null;
+      }
+    }
+    return result.data as HostToClientMessage;
+  } catch {
+    return null;
+  }
+}
+
 export function parseClientMessage(raw: unknown): ClientToHostMessage | null {
   try {
     const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw);

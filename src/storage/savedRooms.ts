@@ -43,7 +43,9 @@ export function upsertSavedRoom(entry: Omit<SavedRoom, 'updatedAt'>): SavedRoom[
     new Set([...(existing?.memberNames ?? []), ...entry.memberNames]),
   ).slice(0, 8);
 
-  const resolvedName = entry.roomName?.trim() || existing?.roomName;
+  const trimmedName = entry.roomName?.trim();
+  const validIncomingName = trimmedName ? RoomNameSchema.safeParse(trimmedName) : null;
+  const resolvedName = validIncomingName?.success ? validIncomingName.data : existing?.roomName;
 
   const updated: SavedRoom = {
     roomCode: normalizedCode,

@@ -47,9 +47,11 @@ export function parseAnyInviteInput(raw: string): InvitePayload | null {
   } else if (trimmed.includes('=')) {
     candidateParams = new URLSearchParams(trimmed.replace(/^#/, ''));
   } else if (trimmed.includes(':') && !trimmed.startsWith('http')) {
-    const [rawC, rawK] = trimmed.split(':');
-    const cRes = RoomCodeSchema.safeParse(rawC?.trim().toUpperCase());
-    const kRes = PassphraseSchema.safeParse(rawK?.trim());
+    const colonIdx = trimmed.indexOf(':');
+    const rawC = trimmed.slice(0, colonIdx);
+    const rawK = trimmed.slice(colonIdx + 1);
+    const cRes = RoomCodeSchema.safeParse(rawC.trim().toUpperCase());
+    const kRes = PassphraseSchema.safeParse(rawK.trim());
     if (cRes.success && kRes.success) {
       return { roomCode: cRes.data, passphrase: kRes.data };
     }

@@ -1,5 +1,5 @@
 import { BookOpen, Bot, Check, ClipboardPaste, Copy, Lock, Play, QrCode, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   DisplayNameSchema,
   PassphraseSchema,
@@ -74,6 +74,15 @@ export function HomeScreen({
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
   const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
   const [handoffCopied, setHandoffCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!initialInvite) return;
+    setTab('join');
+    setRoomCode(initialInvite.roomCode);
+    setPassphrase(initialInvite.passphrase);
+    if (initialInvite.roomName) setRoomName(initialInvite.roomName);
+    setFormError(null);
+  }, [initialInvite]);
 
   const isStandalone =
     typeof window !== 'undefined' &&

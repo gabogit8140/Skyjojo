@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyIntent, createLobbyGameState, startRound } from '../engine/rules';
+import { applyClears, applyIntent, createLobbyGameState, startRound } from '../engine/rules';
 import { sanitizeStateForPlayer } from '../engine/sanitize';
 import { DisplayNameSchema, PassphraseSchema, RoomCodeSchema } from '../engine/schemas';
 import { DEFAULT_RULES } from '../engine/types';
@@ -13,7 +13,11 @@ import {
   encryptRoomPayload,
 } from '../network/crypto';
 import { buildInviteUrl, parseAnyInviteInput, parseInviteHash } from '../network/invite';
-import { MAX_WIRE_PAYLOAD_BYTES, parseClientMessage } from '../network/protocol';
+import {
+  MAX_WIRE_PAYLOAD_BYTES,
+  parseClientMessage,
+  parseHostMessage,
+} from '../network/protocol';
 import { dataUrlToArrayBuffer, encodeNormalizedWav16Base64 } from '../audio/voiceBrag';
 
 describe('Skyjojo Automated Security Checks', () => {
@@ -90,6 +94,34 @@ describe('Skyjojo Automated Security Checks', () => {
       expect(ctrl.checkRateLimit('peer-3', now)).toBe(true);
     }
     expect(ctrl.checkRateLimit('peer-3', now)).toBe(false);
+  });
+
+  it('ADMISSION RESILIENCE: deduplicates pending peers, rebinds approved clientId, and enforces kick by clientId', () => {
+    const ctrl = new AdmissionController(8);
+
+    // Same clientId retries from a new peerId -> only 1 pending entry (latest peerId)
+    expect(ctrl.handleJoinRequest('peer-old', 'Eve', 'client-eve-1234', 1).status).toBe('pending');
+    expect(ctrl.handleJoinRequest('peer-new', 'Eve', 'client-eve-1234', 1).status).toBe('pending');
+    expect(ctrl.listPending()).toHaveLength(1);
+    expect(ctrl.listPending()[0]?.peerId).toBe('peer-new');
+
+    // Host approves the latest peerId -> approved and authorized
+    const approved = ctrl.approvePeer('peer-new');
+    expect(approved?.playerId).toBe('p-client-eve-1');
+    expect(ctrl.isAuthorized('peer-new')).toBe(true);
+
+    // Guest reconnects with fresh peerId but same clientId -> seamlessly rebound to approved!
+    const rebound = ctrl.handleJoinRequest('peer-reconn', 'Eve', 'client-eve-1234', 2);
+    expect(rebound.status).toBe('already_approved');
+    expect(ctrl.isAuthorized('peer-reconn')).toBe(true);
+    expect(ctrl.isAuthorized('peer-new')).toBe(false);
+    expect(ctrl.listPending()).toHaveLength(0);
+
+    // Kick blocks the clientId even when rejoining from a brand-new peerId
+    ctrl.kickPeer('peer-reconn');
+    expect(ctrl.handleJoinRequest('peer-fresh', 'Eve', 'client-eve-1234', 1).status).toBe(
+      'rejected',
+    );
   });
 
   it('INPUT & PROTOCOL VALIDATION: rejects XSS, out-of-turn spoofing, invalid indices, and oversized payloads', () => {
@@ -221,5 +253,70 @@ describe('Skyjojo Automated Security Checks', () => {
     }
     // 0.04 * 10x boost = 0.40 * 32767 = ~13100 (loud & clear, never 0!)
     expect(maxInt16).toBeGreaterThan(10_000);
+  });
+
+  it('AUDIT REGRESSIONS: opaque card IDs, hidden deck draws, h2c validation, colon passphrases, cross clears, and capacity', () => {
+    const lobby = createLobbyGameState(
+      [
+        { id: 'p1', name: 'Alice', isHost: true },
+        { id: 'p2', name: 'Bob', isHost: false },
+      ],
+      { ...DEFAULT_RULES, specialCards: true, rowClear: true },
+    );
+    const started = startRound(lobby);
+    if (!started.ok) throw new Error(started.error);
+
+    // 1. Opaque card IDs never leak action names
+    for (const card of started.state.deck) {
+      expect(card.id).toMatch(/^c-[0-9a-f]{16}$/);
+      expect(card.id).not.toContain('wildcard');
+      expect(card.id).not.toContain('swap');
+      expect(card.id).not.toContain('peek');
+      expect(card.id).not.toContain('freeze');
+    }
+
+    // 2. Secret deck draws are masked for non-active players
+    started.state.phase = 'PLAYING';
+    started.state.currentPlayerIndex = 0;
+    const activeId = started.state.players[0]!.id;
+    const otherId = started.state.players[1]!.id;
+    started.state.drawnFrom = 'deck';
+    started.state.drawnCard = { id: 'c-secret', value: -2, action: null, faceUp: true };
+    expect(sanitizeStateForPlayer(started.state, activeId).drawnCard?.value).toBe(-2);
+    expect(sanitizeStateForPlayer(started.state, otherId).drawnCard).toBeNull();
+
+    // 3. HostToClientMessage Zod validator accepts valid messages and rejects malformed spoofs
+    expect(
+      parseHostMessage({ type: 'JOIN_APPROVED', playerId: 'p-123', roomLocked: false }),
+    ).not.toBeNull();
+    expect(parseHostMessage({ type: 'STATE_SYNC', view: { bogus: true } })).toBeNull();
+    expect(parseHostMessage({ type: 'FAKE_TYPE' })).toBeNull();
+
+    // 4. CODE:PASS preserves colons inside passphrase
+    expect(parseAnyInviteInput('SKY999:alpha:beta:42')).toEqual({
+      roomCode: 'SKY999',
+      passphrase: 'alpha:beta:42',
+    });
+
+    // 5. Simultaneous column + row clear clears both!
+    const alice = started.state.players[0]!;
+    alice.grid = Array.from({ length: 12 }, (_, idx) => ({
+      id: `c-${idx}`,
+      value: idx % 4 === 0 || idx < 4 ? 5 : 9,
+      action: null,
+      faceUp: true,
+    }));
+    const clears = applyClears(alice, [], { ...DEFAULT_RULES, rowClear: true });
+    expect(clears).toBe(2);
+    expect(alice.grid[0]).toBeNull(); // intersection
+    expect(alice.grid[3]).toBeNull(); // end of row 0
+    expect(alice.grid[8]).toBeNull(); // bottom of col 0
+    expect(alice.grid[11]).not.toBeNull(); // untouched
+
+    // 6. approvePeer enforces maxPlayers capacity
+    const ctrl = new AdmissionController(2);
+    ctrl.handleJoinRequest('peer-x', 'Frank', 'client-frank-1234', 1);
+    expect(ctrl.approvePeer('peer-x', 2)).toBeNull();
+    expect(ctrl.approvePeer('peer-x', 1)).not.toBeNull();
   });
 });

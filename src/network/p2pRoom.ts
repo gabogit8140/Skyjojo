@@ -9,6 +9,7 @@ import {
 } from './crypto';
 import {
   parseClientMessage,
+  parseHostMessage,
   type ClientToHostMessage,
   type HostToClientMessage,
 } from './protocol';
@@ -60,6 +61,7 @@ export interface P2PRoomHandle {
   sendToPeer: (peerId: string, msg: HostToClientMessage) => void;
   broadcastFromHost: (msg: HostToClientMessage) => void;
   getPeerCount: () => number;
+  isConnected: () => boolean;
   addAudioStream: (stream: MediaStream) => void;
   removeAudioStream: (stream: MediaStream) => void;
   leave: () => void;
@@ -92,6 +94,8 @@ export async function connectP2PRoom(
   const chunkGroups = new Map<string, PendingChunkGroup>();
   let closed = false;
   let voiceRoom: Room | null = null;
+  let publishQueue: Promise<void> = Promise.resolve();
+  const pendingAudioStreams = new Set<MediaStream>();
 
   const rememberId = (id: string): boolean => {
     if (seenMsgIds.has(id)) return false;
@@ -116,8 +120,9 @@ export async function connectP2PRoom(
   const publishSingleFrame = async (
     partial: Omit<WireEnvelope, 'id' | 'from'>,
     qos: 0 | 1 = 0,
+    allowWhenClosed = false,
   ) => {
-    if (closed) return;
+    if (closed && !allowWhenClosed) return;
     const env: WireEnvelope = {
       id: generateClientId().slice(0, 16),
       from: selfPeerId,
@@ -165,6 +170,14 @@ export async function connectP2PRoom(
     }
   };
 
+  const enqueueEnvelope = (partial: Omit<WireEnvelope, 'id' | 'from'>) => {
+    publishQueue = publishQueue
+      .then(() => publishEnvelope(partial))
+      .catch(() => {
+        // Keep queue healthy if a single frame fails
+      });
+  };
+
   const dispatchDataBody = (from: string, ch: 'c2h' | 'h2c', body: string) => {
     if (ch === 'c2h') {
       const parsed = parseClientMessage(body);
@@ -172,13 +185,9 @@ export async function connectP2PRoom(
         callbacks.onClientMessage?.(from, parsed);
       }
     } else if (ch === 'h2c') {
-      try {
-        const parsed = JSON.parse(body) as HostToClientMessage;
-        if (parsed && typeof parsed === 'object' && 'type' in parsed) {
-          callbacks.onHostMessage?.(from, parsed);
-        }
-      } catch {
-        // Ignore malformed payload
+      const parsed = parseHostMessage(body);
+      if (parsed) {
+        callbacks.onHostMessage?.(from, parsed);
       }
     }
   };
@@ -186,7 +195,7 @@ export async function connectP2PRoom(
   const handleIncomingCiphertext = async (cipher: string) => {
     if (closed || cipher.length > 240_000) return;
     const plain = await decryptRoomPayload(aesKey, cipher);
-    if (!plain) return;
+    if (!plain || closed) return;
 
     let env: WireEnvelope;
     try {
@@ -322,9 +331,11 @@ export async function connectP2PRoom(
     }
   });
 
-  const ensureVoiceRoom = async (): Promise<Room> => {
+  const ensureVoiceRoom = async (): Promise<Room | null> => {
+    if (closed) return null;
     if (voiceRoom) return voiceRoom;
     const { joinRoom } = await import('trystero/mqtt');
+    if (closed) return null;
     const room = joinRoom(
       {
         appId: 'skyjojo-voice-v3',
@@ -333,7 +344,9 @@ export async function connectP2PRoom(
       `${roomTopic}-voice`,
     );
     room.onPeerStream((stream, peerId) => {
-      callbacks.onPeerStream?.(peerId, stream);
+      if (!closed) {
+        callbacks.onPeerStream?.(peerId, stream);
+      }
     });
     voiceRoom = room;
     return room;
@@ -342,39 +355,52 @@ export async function connectP2PRoom(
   return {
     roomTopic,
     sendToHost: (msg, targetPeerId) => {
-      void publishEnvelope({
+      enqueueEnvelope({
         ch: 'c2h',
         to: targetPeerId,
         body: JSON.stringify(msg),
       });
     },
     sendToPeer: (peerId, msg) => {
-      void publishEnvelope({
+      enqueueEnvelope({
         ch: 'h2c',
         to: peerId,
         body: JSON.stringify(msg),
       });
     },
     broadcastFromHost: (msg) => {
-      void publishEnvelope({
+      enqueueEnvelope({
         ch: 'h2c',
         body: JSON.stringify(msg),
       });
     },
     getPeerCount: () => knownPeers.size + (connectedBrokers.size > 0 ? 1 : 0),
+    isConnected: () => connectedBrokers.size > 0,
     addAudioStream: (stream) => {
-      void ensureVoiceRoom().then((r) => r.addStream(stream));
+      if (closed) return;
+      pendingAudioStreams.add(stream);
+      void ensureVoiceRoom()
+        .then((r) => {
+          if (!r || closed || !pendingAudioStreams.has(stream)) return;
+          r.addStream(stream);
+        })
+        .catch(() => {
+          pendingAudioStreams.delete(stream);
+        });
     },
     removeAudioStream: (stream) => {
+      pendingAudioStreams.delete(stream);
       voiceRoom?.removeStream(stream);
     },
     leave: () => {
       if (closed) return;
-      void publishEnvelope({ ch: 'sys', sys: 'bye' }).finally(() => {
-        closed = true;
-        voiceRoom?.leave();
-        voiceRoom = null;
-        chunkGroups.clear();
+      closed = true;
+      pendingAudioStreams.clear();
+      chunkGroups.clear();
+      voiceRoom?.leave();
+      voiceRoom = null;
+
+      const teardownClients = () => {
         for (const c of clients) {
           try {
             c.end(true);
@@ -383,6 +409,17 @@ export async function connectP2PRoom(
           }
         }
         connectedBrokers.clear();
+      };
+
+      if (connectedBrokers.size === 0) {
+        teardownClients();
+        return;
+      }
+
+      const forceCloseTimer = globalThis.setTimeout(teardownClients, 250);
+      void publishSingleFrame({ ch: 'sys', sys: 'bye' }, 0, true).finally(() => {
+        globalThis.clearTimeout(forceCloseTimer);
+        teardownClients();
       });
     },
   };

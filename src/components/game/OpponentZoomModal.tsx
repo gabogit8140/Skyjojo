@@ -48,6 +48,12 @@ export function OpponentZoomModal({
   const selectedOpp = opponents[selectedIndex] ?? opponents[0];
 
   useEffect(() => {
+    if (!activeOpponentId) {
+      setGalleryMode(false);
+    }
+  }, [activeOpponentId]);
+
+  useEffect(() => {
     if (!activeOpponentId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !swapTargetMode) {

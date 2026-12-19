@@ -13,16 +13,22 @@ function findColumnClearSlot(player: PlayerState, candidate: Card): number | nul
     if (cards.some((x) => x.card === null)) continue;
 
     const faceUpMatches = cards.filter(
-      (x) =>
-        x.card !== null &&
-        x.card.faceUp &&
-        (x.card.action === 'wildcard' ||
-          candidate.action === 'wildcard' ||
-          x.card.value === candidate.value),
+      (x) => x.card !== null && x.card.faceUp,
     );
     if (faceUpMatches.length === 2) {
-      const targetSlot = cards.find((x) => !faceUpMatches.includes(x));
-      if (targetSlot) return targetSlot.idx;
+      const combined: Card[] = [
+        faceUpMatches[0]!.card!,
+        faceUpMatches[1]!.card!,
+        candidate,
+      ];
+      const nonWild = combined.filter((c) => c.action !== 'wildcard');
+      const targetVal = nonWild[0]?.value;
+      const allMatch =
+        nonWild.length === 0 || nonWild.every((c) => c.value === targetVal);
+      if (allMatch) {
+        const targetSlot = cards.find((x) => !faceUpMatches.includes(x));
+        if (targetSlot) return targetSlot.idx;
+      }
     }
   }
   return null;
@@ -66,8 +72,9 @@ export function computeBotIntent(state: GameState, botId: string): PlayerIntent 
 
   switch (state.turnStep) {
     case 'DRAW': {
+      const hasAnyCard = bot.grid.some((c) => c !== null);
       const top = state.discardPile[state.discardPile.length - 1] ?? null;
-      if (top) {
+      if (top && hasAnyCard) {
         if (findColumnClearSlot(bot, top) !== null) {
           return { type: 'DRAW_DISCARD' };
         }
@@ -84,7 +91,7 @@ export function computeBotIntent(state: GameState, botId: string): PlayerIntent 
 
     case 'DECIDE_DRAWN': {
       const drawn = state.drawnCard;
-      if (!drawn) return { type: 'DRAW_DECK' };
+      if (!drawn) return null;
 
       // 1. Always take a column clear if available
       const clearIdx = findColumnClearSlot(bot, drawn);

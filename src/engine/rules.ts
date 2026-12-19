@@ -139,44 +139,43 @@ function cardsMatchForClear(cards: readonly Card[]): boolean {
 }
 
 export function applyClears(player: PlayerState, discardPile: Card[], rules: RuleConfig): number {
-  let clearedCount = 0;
+  const groupsToClear: number[][] = [];
 
   // Check 4 vertical columns (3 cards each)
   for (let col = 0; col < 4; col += 1) {
     const indices = [col, col + 4, col + 8];
     const cards = indices.map((idx) => player.grid[idx] ?? null);
     if (cards.every((c): c is Card => c !== null) && cardsMatchForClear(cards)) {
-      for (const idx of indices) {
-        const removed = player.grid[idx];
-        if (removed) {
-          discardPile.push({ ...removed, faceUp: true });
-          player.grid[idx] = null;
-        }
-      }
-      clearedCount += 1;
+      groupsToClear.push(indices);
     }
   }
 
-  // Optional: check 3 horizontal rows (4 cards each)
+  // Optional: check 3 horizontal rows (4 cards each) against pre-clear board state
+  // so a simultaneous cross (column + row) clears both!
   if (rules.rowClear) {
     for (let row = 0; row < 3; row += 1) {
       const base = row * 4;
       const indices = [base, base + 1, base + 2, base + 3];
       const cards = indices.map((idx) => player.grid[idx] ?? null);
       if (cards.every((c): c is Card => c !== null) && cardsMatchForClear(cards)) {
-        for (const idx of indices) {
-          const removed = player.grid[idx];
-          if (removed) {
-            discardPile.push({ ...removed, faceUp: true });
-            player.grid[idx] = null;
-          }
-        }
-        clearedCount += 1;
+        groupsToClear.push(indices);
       }
     }
   }
 
-  return clearedCount;
+  const uniqueIndices = new Set<number>();
+  for (const group of groupsToClear) {
+    for (const idx of group) uniqueIndices.add(idx);
+  }
+  for (const idx of uniqueIndices) {
+    const removed = player.grid[idx];
+    if (removed) {
+      discardPile.push({ ...removed, faceUp: true });
+      player.grid[idx] = null;
+    }
+  }
+
+  return groupsToClear.length;
 }
 
 function allCardsRevealed(player: PlayerState): boolean {
@@ -473,6 +472,9 @@ export function applyIntent(
       if (state.turnStep !== 'DRAW') {
         return { ok: false, error: 'You cannot draw right now.' };
       }
+      if (!currentPlayer.grid.some((c) => c !== null)) {
+        return { ok: false, error: 'You have no slots left to place a discard card.' };
+      }
       const card = state.discardPile.pop();
       if (!card) return { ok: false, error: 'Discard pile is empty.' };
       card.faceUp = true;
@@ -583,6 +585,10 @@ export function applyIntent(
       currentPlayer.grid[state.pendingSwapOwnIndex] = oppCard;
       opponent.grid[intent.targetIndex] = ownCard;
       applyClears(opponent, state.discardPile, state.rules);
+      if (state.endingPlayerId === null && allCardsRevealed(opponent)) {
+        state.endingPlayerId = opponent.id;
+        state.finalTurnsTaken = [opponent.id];
+      }
       state.lastEvent = `${currentPlayer.name} swapped a card with ${opponent.name}!`;
       advanceTurn(state);
       return { ok: true, state };
@@ -617,9 +623,13 @@ export function applyIntent(
       if (state.turnStep !== 'RESOLVE_FREEZE') {
         return { ok: false, error: 'Not in Freeze Shield mode.' };
       }
-      if (!currentPlayer.frozenColumns.includes(intent.col)) {
-        currentPlayer.frozenColumns.push(intent.col);
+      if (!Number.isInteger(intent.col) || intent.col < 0 || intent.col >= 4) {
+        return { ok: false, error: 'Invalid column index.' };
       }
+      if (currentPlayer.frozenColumns.includes(intent.col)) {
+        return { ok: false, error: 'That column is already shielded.' };
+      }
+      currentPlayer.frozenColumns.push(intent.col);
       state.lastEvent = `${currentPlayer.name} shielded column ${intent.col + 1}!`;
       advanceTurn(state);
       return { ok: true, state };
