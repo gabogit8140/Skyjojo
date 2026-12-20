@@ -783,9 +783,9 @@ export function HomeScreen({
               const defaultLabel = lang === 'fr' ? 'Joueur' : 'Player';
               onStartFlip7([name.trim() || `${defaultLabel} 1`], true, 3);
             }}
-            className="w-full min-h-[44px] rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-rose-500/15 hover:from-amber-500/25 hover:to-rose-500/25 border border-amber-400/50 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
+            className="w-full min-h-[46px] rounded-2xl bg-slate-900/90 hover:bg-slate-800 border-2 border-amber-400/75 text-amber-300 font-extrabold text-xs flex items-center justify-center gap-2 shadow-md transition-all"
           >
-            <Sparkles className="w-4 h-4 text-amber-400" />
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
               {lang === 'fr'
                 ? 'Nouveau : Flip 7 (Stop ou Encore · 200 pts)'
