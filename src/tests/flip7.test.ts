@@ -91,6 +91,9 @@ describe('Flip 7 Engine', () => {
       { id: 'p1', name: 'Alice', isHost: true },
       { id: 'p2', name: 'Bob', isHost: false, isBot: true },
     ]);
+    // Ensure deterministic active state regardless of random opening deal (e.g. starter Freeze)
+    game.players[0]!.status = 'active';
+    game.players[1]!.status = 'active';
     game.currentPlayerIndex = 0;
     game.deck = [{ id: 'act-frz', kind: 'action', action: 'freeze' }];
 
