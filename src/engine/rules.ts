@@ -233,12 +233,8 @@ function finalizeRound(state: GameState): void {
       .map((p) => rawScores.get(p.id) ?? Number.POSITIVE_INFINITY),
   );
 
-  const endingPlayer = state.players.find((p) => p.id === endingId);
-  const hasShieldInGrid =
-    endingPlayer?.grid.some((c) => c !== null && c.action === 'freeze') ?? false;
-
   let doubledPlayerId: string | null = null;
-  let shieldedPlayerId: string | null = null;
+  const shieldedPlayerId: string | null = null;
 
   const summaryScores: RoundSummary['scores'] = {};
 
@@ -252,12 +248,8 @@ function finalizeRound(state: GameState): void {
       raw > 0 &&
       endingRaw >= otherLowest
     ) {
-      if (hasShieldInGrid) {
-        shieldedPlayerId = player.id;
-      } else {
-        finalScore = raw * 2;
-        doubledPlayerId = player.id;
-      }
+      finalScore = raw * 2;
+      doubledPlayerId = player.id;
     }
 
     player.roundScores.push(finalScore);

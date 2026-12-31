@@ -49,8 +49,8 @@ function ActionIcon({ action, className }: { action: CardAction; className: stri
 const SIZE_CLASSES = {
   xs: 'w-6 h-8 rounded text-[10px]',
   sm: 'w-14 h-20 sm:w-16 sm:h-24 rounded-xl text-xl',
-  pile: 'w-[74px] h-[102px] sm:w-[88px] sm:h-[122px] lg:w-[100px] lg:h-[138px] iphone-landscape-pile rounded-2xl text-2xl sm:text-3xl lg:text-4xl',
-  md: 'w-full h-full min-h-[44px] min-w-[44px] rounded-2xl text-2xl sm:text-3xl md:text-4xl lg:text-5xl',
+  pile: 'w-[54px] h-[74px] sm:w-[84px] sm:h-[116px] lg:w-[100px] lg:h-[138px] iphone-landscape-pile rounded-xl sm:rounded-2xl text-xl sm:text-3xl lg:text-4xl',
+  md: 'w-full h-full min-h-[60px] sm:min-h-[72px] min-w-0 rounded-xl sm:rounded-2xl text-xl sm:text-3xl md:text-4xl lg:text-5xl',
 } as const;
 
 export function CardView({

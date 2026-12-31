@@ -111,7 +111,7 @@ export function OpponentStrip({
               onClick={() => onInspectOpponent(p.id)}
               data-testid={`opponent-pill-${p.id}`}
               data-active-turn={isTurn ? 'true' : 'false'}
-              className={`group snap-center shrink-0 flex flex-col gap-1 px-2 py-1.5 rounded-xl border-2 transition-all text-left cursor-pointer active:scale-[0.98] iphone-landscape-opp-pod ${
+              className={`group snap-center shrink-0 flex flex-col gap-0.5 sm:gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-xl border-2 transition-all text-left cursor-pointer active:scale-[0.98] iphone-landscape-opp-pod ${
                 isTurn
                   ? 'bg-amber-500/20 border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
                   : isInspected

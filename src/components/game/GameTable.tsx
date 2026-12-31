@@ -415,8 +415,8 @@ export function GameTable({
         </div>
       </header>
 
-      {/* Main Full-Screen Tabletop */}
-      <main className="flex-1 min-h-0 flex flex-col px-3 sm:px-5 py-1.5 iphone-landscape-main gap-1.5 overflow-hidden">
+      {/* Main Full-Screen Tabletop (scrollable on ultra-short mobile viewports so player cards never crush/overlap) */}
+      <main className="flex-1 min-h-0 flex flex-col px-2.5 sm:px-5 py-1 sm:py-1.5 iphone-landscape-main gap-1 sm:gap-1.5 overflow-y-auto lg:overflow-hidden">
         {/* Top Opponent Carousel (always visible on every device & orientation!) */}
         <div className="flex flex-col items-center shrink-0">
           <div className="w-full">
@@ -447,7 +447,7 @@ export function GameTable({
             view.turnStep === 'RESOLVE_FREEZE') && (
             <div
               data-testid="magic-action-guide"
-              className="mx-auto w-full max-w-md px-3.5 py-2 rounded-2xl bg-violet-600 text-white border-2 border-violet-300/80 shadow-xl flex items-center justify-center gap-2 text-xs font-extrabold text-center shrink-0"
+              className="mx-auto w-full max-w-md px-3 py-1 sm:py-2 rounded-xl sm:rounded-2xl bg-violet-600 text-white border-2 border-violet-300/80 shadow-lg flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-extrabold text-center shrink-0"
             >
               {view.turnStep === 'RESOLVE_SWAP_OWN' || view.turnStep === 'RESOLVE_SWAP_TARGET' ? (
                 <ArrowLeftRight className="w-4 h-4 shrink-0" />
@@ -461,8 +461,8 @@ export function GameTable({
           )}
 
         {/* Full-Height Playable Center: Piles + Fluid 4x3 Grid + Right-Hand Salon Sidebar on iPad Landscape & MacBook (lg:) */}
-        <div className="flex-1 min-h-0 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row iphone-landscape-row items-center lg:items-stretch justify-center gap-2.5 lg:gap-5">
-          <div className="iphone-landscape-left flex flex-col items-center justify-center gap-2 shrink-0">
+        <div className="flex-1 min-h-0 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row iphone-landscape-row items-center lg:items-stretch justify-start lg:justify-center gap-1.5 sm:gap-2.5 lg:gap-5">
+          <div className="iphone-landscape-left flex flex-col items-center justify-center gap-1.5 shrink-0">
             <TableCenterPiles
               deckCount={view.deckCount}
               discardTop={view.discardTop}
@@ -478,7 +478,7 @@ export function GameTable({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 w-full h-full flex items-center justify-center">
+          <div className="flex-1 min-h-[216px] sm:min-h-[280px] w-full h-full flex items-center justify-center shrink-0 lg:shrink">
             <PlayerGrid
               player={selfPlayer}
               isActiveTurn={isMyTurn || needsInitialFlips}

@@ -78,9 +78,9 @@ export function PlayerGrid({
 
   return (
     <div
-      className={`flex flex-col items-center w-full h-full max-w-[460px] md:max-w-[700px] xl:max-w-[660px] max-h-[540px] md:max-h-[760px] xl:max-h-[640px] iphone-landscape-grid-wrap mx-auto rounded-3xl transition-all ${
+      className={`flex flex-col items-center w-full h-full min-h-[216px] sm:min-h-[280px] max-w-[460px] md:max-w-[700px] xl:max-w-[660px] max-h-[540px] md:max-h-[760px] xl:max-h-[640px] iphone-landscape-grid-wrap mx-auto rounded-2xl sm:rounded-3xl transition-all ${
         isActiveTurn
-          ? 'p-2 sm:p-2.5 border-2 border-emerald-400 ring-2 ring-emerald-400/45 bg-emerald-500/8 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
+          ? 'p-1.5 sm:p-2.5 border-2 border-emerald-400 ring-2 ring-emerald-400/45 bg-emerald-500/8 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
           : 'p-1'
       }`}
     >
@@ -118,9 +118,9 @@ export function PlayerGrid({
         </div>
       )}
 
-      {/* Fluid 4x3 grid filling available vertical & horizontal screen space */}
+      {/* Fluid 4x3 grid filling available vertical & horizontal screen space without ever collapsing */}
       <div
-        className="flex-1 min-h-0 grid grid-cols-4 grid-rows-3 w-full gap-2 sm:gap-3"
+        className="flex-1 min-h-0 grid grid-cols-4 grid-rows-3 w-full gap-1.5 sm:gap-3"
         data-testid="player-grid"
       >
         {player.grid.map((card, idx) => {
@@ -130,7 +130,7 @@ export function PlayerGrid({
           return (
             <div
               key={card?.id ?? `empty-${idx}`}
-              className="relative w-full h-full min-h-[44px] flex items-center justify-center"
+              className="relative w-full h-full min-h-[60px] sm:min-h-[72px] flex items-center justify-center"
             >
               {vanishingCard ? (
                 <div

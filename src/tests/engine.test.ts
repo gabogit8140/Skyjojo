@@ -153,7 +153,7 @@ describe('Skyjojo Core Engine', () => {
     expect(okSwap.state.players.find((pl) => pl.id === 'p2')!.grid[1]?.value).toBe(12);
   });
 
-  it('applies Double-Penalty when going out without lowest score, and honors Freeze Shield', () => {
+  it('applies Double-Penalty when going out without lowest score even when holding a Freeze Shield card', () => {
     const runEndRound = (withShield: boolean) => {
       const state = setupPlayingTwoPlayer({ ...CLASSIC_RULES, specialCards: true });
       const alice = state.players.find((p) => p.id === 'p1')!;
@@ -194,12 +194,13 @@ describe('Skyjojo Core Engine', () => {
       (unshielded.lastRoundSummary?.scores['p1']?.raw ?? 0) * 2,
     );
 
-    const shielded = runEndRound(true);
-    expect(shielded.phase).toBe('ROUND_END');
-    expect(shielded.lastRoundSummary?.doubledPlayerId).toBeNull();
-    expect(shielded.lastRoundSummary?.shieldedPlayerId).toBe('p1');
-    expect(shielded.lastRoundSummary?.scores['p1']?.final).toBe(
-      shielded.lastRoundSummary?.scores['p1']?.raw,
+    // Shield card is a dedicated column-swap protection card and MUST NOT bypass x2 penalty!
+    const withShieldCard = runEndRound(true);
+    expect(withShieldCard.phase).toBe('ROUND_END');
+    expect(withShieldCard.lastRoundSummary?.doubledPlayerId).toBe('p1');
+    expect(withShieldCard.lastRoundSummary?.shieldedPlayerId).toBeNull();
+    expect(withShieldCard.lastRoundSummary?.scores['p1']?.final).toBe(
+      (withShieldCard.lastRoundSummary?.scores['p1']?.raw ?? 0) * 2,
     );
   });
 
