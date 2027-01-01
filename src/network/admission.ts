@@ -30,6 +30,8 @@ const RATE_MAX_MESSAGES = 15;
 export class AdmissionController {
   private approved = new Map<string, ApprovedPeer>();
   private pending = new Map<string, PendingPeer>();
+  private knownClientIds = new Set<string>();
+  private knownDisplayNames = new Set<string>();
   private kickedPeers = new Set<string>();
   private kickedClientIds = new Set<string>();
   private rateCounters = new Map<string, { windowStart: number; count: number }>();
@@ -38,6 +40,25 @@ export class AdmissionController {
 
   constructor(maxPlayers = 8) {
     this.maxPlayers = maxPlayers;
+  }
+
+  /**
+   * Seed previously registered members of an existing room so they are
+   * auto-approved on reconnect without requiring manual host re-acceptance.
+   */
+  public preApproveMembers(
+    memberNames: string[],
+    memberIds: Array<{ clientId: string; displayName: string }> = [],
+  ): void {
+    for (const name of memberNames) {
+      const clean = name.trim().toLowerCase();
+      if (clean) this.knownDisplayNames.add(clean);
+    }
+    for (const m of memberIds) {
+      if (m.clientId) this.knownClientIds.add(m.clientId);
+      const clean = m.displayName.trim().toLowerCase();
+      if (clean) this.knownDisplayNames.add(clean);
+    }
   }
 
   public isLocked(): boolean {
@@ -84,17 +105,35 @@ export class AdmissionController {
       }
     }
 
+    const parsedName = DisplayNameSchema.safeParse(rawDisplayName);
+    if (!parsedName.success) {
+      return { status: 'rejected', reason: 'Invalid player name.' };
+    }
+
+    // Auto-approve returning guests already registered in this saved room
+    const normalizedName = parsedName.data.trim().toLowerCase();
+    const isKnownMember =
+      this.knownClientIds.has(clientId) || this.knownDisplayNames.has(normalizedName);
+    if (isKnownMember && !this.kickedClientIds.has(clientId)) {
+      const autoApproved: ApprovedPeer = {
+        peerId,
+        clientId,
+        playerId: `p-${clientId.slice(0, 12)}`,
+        displayName: parsedName.data,
+      };
+      this.approved.set(peerId, autoApproved);
+      this.pending.delete(peerId);
+      this.knownClientIds.add(clientId);
+      this.knownDisplayNames.add(normalizedName);
+      return { status: 'already_approved', entry: autoApproved };
+    }
+
     if (this.locked) {
       return { status: 'rejected', reason: 'This room is locked by the host.' };
     }
 
     if (currentTotalPlayers >= this.maxPlayers) {
       return { status: 'rejected', reason: 'Room is full (max 8 players).' };
-    }
-
-    const parsedName = DisplayNameSchema.safeParse(rawDisplayName);
-    if (!parsedName.success) {
-      return { status: 'rejected', reason: 'Invalid player name.' };
     }
 
     // Deduplicate pending requests from the same clientId so stale peerIds never pile up
@@ -141,8 +180,17 @@ export class AdmissionController {
     this.approved.delete(peerId);
     this.pending.delete(peerId);
     this.kickedPeers.add(peerId);
-    if (removed?.clientId) this.kickedClientIds.add(removed.clientId);
-    if (removedPending?.clientId) this.kickedClientIds.add(removedPending.clientId);
+    if (removed?.clientId) {
+      this.kickedClientIds.add(removed.clientId);
+      this.knownClientIds.delete(removed.clientId);
+    }
+    if (removed?.displayName) {
+      this.knownDisplayNames.delete(removed.displayName.trim().toLowerCase());
+    }
+    if (removedPending?.clientId) {
+      this.kickedClientIds.add(removedPending.clientId);
+      this.knownClientIds.delete(removedPending.clientId);
+    }
     return removed;
   }
 

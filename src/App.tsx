@@ -207,14 +207,14 @@ function SkyjojoShell() {
     if (!state.view) return null;
 
     // Room-scoped game switching: host can switch between Skyjojo, Flip 7, and Rami
-    // while keeping each game's in-progress match saved per room!
+    // while keeping each game's in-progress match saved per room (NO bots in rooms!)
     if (state.roomCode && state.activeGame === 'flip7') {
-      const names = state.view.players.map((p) => p.name);
+      const names = state.view.players.filter((p) => !p.isBot).map((p) => p.name);
       return (
         <Flip7Table
-          playerNames={names.length >= 2 ? names : [names[0] || 'Player 1']}
-          vsBots={names.length < 2}
-          botCount={3}
+          playerNames={names}
+          vsBots={false}
+          botCount={0}
           roomCode={state.roomCode}
           isHost={state.isHost}
           savedGames={state.roomSavedGames}
@@ -226,12 +226,12 @@ function SkyjojoShell() {
     }
 
     if (state.roomCode && state.activeGame === 'rami') {
-      const names = state.view.players.map((p) => p.name);
+      const names = state.view.players.filter((p) => !p.isBot).map((p) => p.name);
       return (
         <RamiTable
-          playerNames={names.length >= 2 ? names : [names[0] || 'Player 1']}
-          vsBots={names.length < 2}
-          botCount={2}
+          playerNames={names}
+          vsBots={false}
+          botCount={0}
           roomCode={state.roomCode}
           isHost={state.isHost}
           savedGames={state.roomSavedGames}
@@ -279,11 +279,11 @@ function SkyjojoShell() {
           onApprove={actions.approvePendingPeer}
           onReject={actions.rejectPendingPeer}
           onKick={actions.kickPlayer}
-          onAddBot={actions.addBotToLobby}
           onToggleLock={actions.toggleRoomLock}
           onUpdateRules={actions.updateRules}
           onStartGame={actions.startOnlineGame}
           onLeave={actions.disconnect}
+          missingPlayerNames={state.missingPlayerNames}
         />
       );
     }

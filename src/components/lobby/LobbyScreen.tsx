@@ -1,6 +1,5 @@
 import {
   BellRing,
-  Bot,
   Check,
   Copy,
   Lock,
@@ -62,11 +61,11 @@ interface LobbyScreenProps {
   onApprove: (peerId: string) => void;
   onReject: (peerId: string) => void;
   onKick: (playerId: string) => void;
-  onAddBot: () => void;
   onToggleLock: () => void;
   onUpdateRules: (patch: Partial<RuleConfig>) => void;
   onStartGame: () => void;
   onLeave: () => void;
+  missingPlayerNames?: string[];
 }
 
 export function LobbyScreen({
@@ -94,11 +93,11 @@ export function LobbyScreen({
   onApprove,
   onReject,
   onKick,
-  onAddBot,
   onToggleLock,
   onUpdateRules,
   onStartGame,
   onLeave,
+  missingPlayerNames = [],
 }: LobbyScreenProps) {
   const { lang, t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -348,17 +347,6 @@ export function LobbyScreen({
                 <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                   {t.lobby.roster} ({view.players.length}/8)
                 </div>
-                {isHost && view.players.length < 8 && (
-                  <button
-                    type="button"
-                    onClick={onAddBot}
-                    data-testid="btn-add-bot"
-                    className="min-h-[34px] px-2.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 flex items-center gap-1"
-                  >
-                    <Bot className="w-3.5 h-3.5" />
-                    {lang === 'fr' ? '+ Bot IA' : '+ AI Bot'}
-                  </button>
-                )}
               </div>
               <div className="space-y-1.5">
                 {view.players.map((p) => (
@@ -519,14 +507,25 @@ export function LobbyScreen({
           {isHost ? (
             <button
               type="button"
-              disabled={view.players.length < 2}
               onClick={onStartGame}
               data-testid="btn-start-online-game"
-              className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
+              className={`w-full min-h-[48px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors ${
+                view.players.filter((p) => !p.isBot && p.connected).length < 2 ||
+                missingPlayerNames.length > 0
+                  ? 'bg-slate-800 text-amber-300 border border-amber-400/50'
+                  : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950'
+              }`}
             >
               <Play className="w-4 h-4 fill-current" />
-              {view.players.length < 2
-                ? t.lobby.waitingFriend
+              {view.players.filter((p) => !p.isBot && p.connected).length < 2 ||
+              missingPlayerNames.length > 0
+                ? lang === 'fr'
+                  ? missingPlayerNames.length > 0
+                    ? `En attente d'un autre joueur (${missingPlayerNames.join(', ')})`
+                    : "En attente d'au moins un autre joueur…"
+                  : missingPlayerNames.length > 0
+                    ? `Waiting for another player (${missingPlayerNames.join(', ')})`
+                    : 'Waiting for at least one other player…'
                 : `${t.lobby.dealRound1} (${view.players.length})`}
             </button>
           ) : (

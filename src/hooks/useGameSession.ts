@@ -64,6 +64,7 @@ import {
 } from '../storage/savedRoomGames';
 import {
   loadSavedRooms,
+  removeMemberFromSavedRoom,
   removeSavedRoom,
   renameSavedRoom as persistRenameSavedRoom,
   upsertSavedRoom,
@@ -105,6 +106,7 @@ export interface GameSessionState {
   activeGame: RoomGameType;
   roomSavedGames: RoomGameType[];
   ramiState: RamiGameState | null;
+  missingPlayerNames: string[];
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
 }
 
@@ -456,6 +458,13 @@ export function useGameSession() {
       setView(sanitizeStateForPlayer(initial, hostId));
 
       const admission = new AdmissionController(8);
+      const existingSavedRoom = loadSavedRooms().find((r) => r.roomCode === code);
+      if (existingSavedRoom) {
+        admission.preApproveMembers(
+          existingSavedRoom.memberNames,
+          existingSavedRoom.memberIds ?? [],
+        );
+      }
       admissionRef.current = admission;
 
       const handle = await connectP2PRoom(code, pass, {
@@ -509,12 +518,43 @@ export function useGameSession() {
                 roomName: roomCredsRef.current.name || undefined,
               });
               if (canonicalRef.current) {
-                const reconnectedState: GameState = {
-                  ...canonicalRef.current,
-                  players: canonicalRef.current.players.map((p) =>
-                    p.id === decision.entry.playerId ? { ...p, connected: true } : p,
-                  ),
-                };
+                const exists = canonicalRef.current.players.some(
+                  (p) =>
+                    p.id === decision.entry.playerId ||
+                    (!p.isHost &&
+                      p.name.trim().toLowerCase() ===
+                        decision.entry.displayName.trim().toLowerCase()),
+                );
+                const reconnectedState: GameState = exists
+                  ? {
+                      ...canonicalRef.current,
+                      players: canonicalRef.current.players.map((p) =>
+                        p.id === decision.entry.playerId ||
+                        (!p.isHost &&
+                          p.name.trim().toLowerCase() ===
+                            decision.entry.displayName.trim().toLowerCase())
+                          ? { ...p, id: decision.entry.playerId, connected: true }
+                          : p,
+                      ),
+                    }
+                  : {
+                      ...canonicalRef.current,
+                      players: [
+                        ...canonicalRef.current.players,
+                        {
+                          id: decision.entry.playerId,
+                          name: decision.entry.displayName,
+                          isHost: false,
+                          grid: [],
+                          frozenColumns: [],
+                          roundScores: [],
+                          totalScore: 0,
+                          initialFlipsDone: 0,
+                          connected: true,
+                        },
+                      ],
+                      lastEvent: `${decision.entry.displayName} joined the table!`,
+                    };
                 broadcastHostState(reconnectedState);
               }
               return;
@@ -923,6 +963,21 @@ export function useGameSession() {
         roomLocked: admissionRef.current.isLocked(),
         roomName: roomCredsRef.current.name || undefined,
       });
+      if (roomCredsRef.current.code && roomCredsRef.current.pass) {
+        setSavedRooms(
+          upsertSavedRoom({
+            roomCode: roomCredsRef.current.code,
+            passphrase: roomCredsRef.current.pass,
+            roomName: roomCredsRef.current.name || undefined,
+            role: 'host',
+            selfName: selfNameRef.current,
+            memberNames: [approved.displayName],
+            memberIds: approved.clientId
+              ? [{ clientId: approved.clientId, displayName: approved.displayName }]
+              : [],
+          }),
+        );
+      }
       broadcastHostState(nextState);
     },
     [broadcastHostState],
@@ -954,6 +1009,12 @@ export function useGameSession() {
       const state = canonicalRef.current;
       const removedIdx = state.players.findIndex((p) => p.id === playerId);
       if (removedIdx < 0) return;
+      const removedPlayer = state.players[removedIdx];
+      if (removedPlayer && roomCredsRef.current.code) {
+        setSavedRooms(
+          removeMemberFromSavedRoom(roomCredsRef.current.code, removedPlayer.name),
+        );
+      }
 
       const remainingPlayers = state.players.filter((p) => p.id !== playerId);
       let nextCurrentIdx = state.currentPlayerIndex;
@@ -1067,42 +1128,68 @@ export function useGameSession() {
     [disconnect, persistIfActive, showToast],
   );
 
+  const getMissingRoomMembers = useCallback((state: GameState | null): string[] => {
+    if (!state) return [];
+    const code = roomCredsRef.current.code;
+    const saved = code ? loadSavedRooms().find((r) => r.roomCode === code) : undefined;
+    const connectedNames = new Set(
+      state.players
+        .filter((p) => !p.isBot && p.connected)
+        .map((p) => p.name.trim().toLowerCase()),
+    );
+    const missing: string[] = [];
+    for (const p of state.players) {
+      if (!p.isBot && !p.isHost && !p.connected) {
+        missing.push(p.name);
+      }
+    }
+    if (saved) {
+      const hostNameLower = selfNameRef.current.trim().toLowerCase();
+      for (const memberName of saved.memberNames) {
+        const key = memberName.trim().toLowerCase();
+        if (key && key !== hostNameLower && !connectedNames.has(key)) {
+          if (!missing.some((m) => m.trim().toLowerCase() === key)) {
+            missing.push(memberName);
+          }
+        }
+      }
+    }
+    return missing;
+  }, []);
+
+  const canLaunchRoomGame = useCallback(
+    (state: GameState | null): boolean => {
+      if (!state) return false;
+      const connectedHumans = state.players.filter((p) => !p.isBot && p.connected);
+      const missing = getMissingRoomMembers(state);
+      if (connectedHumans.length < 2 || missing.length > 0) {
+        showToast(
+          missing.length > 0
+            ? `En attente d'au moins un autre joueur (${missing.join(', ')})…`
+            : "En attente d'au moins un autre joueur…",
+        );
+        return false;
+      }
+      return true;
+    },
+    [getMissingRoomMembers, showToast],
+  );
+
   const addBotToLobby = useCallback(() => {
-    if (!canonicalRef.current || canonicalRef.current.players.length >= 8) return;
-    const botIdx = canonicalRef.current.players.filter((p) => p.isBot).length + 1;
-    const botNames = ['Nova Bot', 'Atlas Bot', 'Luna Bot', 'Orion Bot', 'Echo Bot', 'Vega Bot', 'Pixel Bot'];
-    const botName = botNames[botIdx - 1] ?? `Bot ${botIdx}`;
-    const nextState: GameState = {
-      ...canonicalRef.current,
-      players: [
-        ...canonicalRef.current.players,
-        {
-          id: `bot-${generateClientId().slice(0, 8)}`,
-          name: botName,
-          isHost: false,
-          isBot: true,
-          grid: [],
-          frozenColumns: [],
-          roundScores: [],
-          totalScore: 0,
-          initialFlipsDone: 0,
-          connected: true,
-        },
-      ],
-      lastEvent: `${botName} joined the table!`,
-    };
-    broadcastHostState(nextState);
-  }, [broadcastHostState]);
+    // Bots are strictly disabled inside online rooms.
+    if (mode !== 'local') return;
+  }, [mode]);
 
   const startOnlineGame = useCallback(() => {
     if (!canonicalRef.current) return;
+    if (mode === 'online-host' && !canLaunchRoomGame(canonicalRef.current)) return;
     const res = startRound(canonicalRef.current);
     if (!res.ok) {
       showToast(res.error);
       return;
     }
     broadcastHostState(res.state);
-  }, [broadcastHostState, showToast]);
+  }, [broadcastHostState, canLaunchRoomGame, mode, showToast]);
 
   const sendIntent = useCallback(
     (intent: PlayerIntent) => {
@@ -1537,6 +1624,9 @@ export function useGameSession() {
 
   const switchRoomGame = useCallback(
     (nextGame: RoomGameType) => {
+      if (mode === 'online-host' && nextGame !== 'skyjo' && !canLaunchRoomGame(canonicalRef.current)) {
+        return;
+      }
       const code = roomCredsRef.current.code;
       if (code && canonicalRef.current && canonicalRef.current.phase !== 'LOBBY' && canonicalRef.current.phase !== 'GAME_END') {
         setRoomSavedGames(
@@ -1562,30 +1652,23 @@ export function useGameSession() {
           });
         }
         if (nextGame === 'rami') {
-          const roomPlayers = canonicalRef.current?.players ?? [];
+          const roomPlayers = (canonicalRef.current?.players ?? []).filter((p) => !p.isBot);
           let nextRami = code
             ? loadRoomGameSnapshot<RamiGameState>(code, 'rami')
             : null;
           if (!nextRami || nextRami.players.length !== roomPlayers.length) {
-            const seeds =
-              roomPlayers.length >= 2
-                ? roomPlayers.map((p) => ({
-                    id: p.id,
-                    name: p.name,
-                    isBot: Boolean(p.isBot),
-                  }))
-                : [
-                    { id: selfIdRef.current || 'host', name: selfNameRef.current || 'Host', isBot: false },
-                    { id: 'rm-bot-1', name: 'Nova Bot', isBot: true },
-                    { id: 'rm-bot-2', name: 'Atlas Bot', isBot: true },
-                  ];
+            const seeds = roomPlayers.map((p) => ({
+              id: p.id,
+              name: p.name,
+              isBot: false,
+            }));
             nextRami = createRamiGame(seeds, DEFAULT_RAMI_CONFIG);
           }
           broadcastRamiState(nextRami);
         }
       }
     },
-    [broadcastHostState, broadcastRamiState, mode],
+    [broadcastHostState, broadcastRamiState, canLaunchRoomGame, mode],
   );
 
   const sendRamiIntent = useCallback(
@@ -1643,25 +1726,19 @@ export function useGameSession() {
         ramiCanonicalRef.current = null;
         setRamiState(null);
         if (mode === 'online-host') {
-          const roomPlayers = canonicalRef.current?.players ?? [];
-          const seeds =
-            roomPlayers.length >= 2
-              ? roomPlayers.map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  isBot: Boolean(p.isBot),
-                }))
-              : [
-                  { id: selfIdRef.current || 'host', name: selfNameRef.current || 'Host', isBot: false },
-                  { id: 'rm-bot-1', name: 'Nova Bot', isBot: true },
-                  { id: 'rm-bot-2', name: 'Atlas Bot', isBot: true },
-                ];
+          const roomPlayers = (canonicalRef.current?.players ?? []).filter((p) => !p.isBot);
+          if (!canLaunchRoomGame(canonicalRef.current)) return;
+          const seeds = roomPlayers.map((p) => ({
+            id: p.id,
+            name: p.name,
+            isBot: false,
+          }));
           const fresh = createRamiGame(seeds, DEFAULT_RAMI_CONFIG);
           broadcastRamiState(fresh);
         }
       }
     },
-    [broadcastHostState, broadcastRamiState, mode],
+    [broadcastHostState, broadcastRamiState, canLaunchRoomGame, mode],
   );
 
   // Listen for live encrypted Play-Again pings from Saved Rooms while on Home screen
@@ -1750,6 +1827,7 @@ export function useGameSession() {
       activeGame,
       roomSavedGames,
       ramiState,
+      missingPlayerNames: mode === 'online-host' ? getMissingRoomMembers(canonicalRef.current) : [],
       incomingPing,
     } satisfies GameSessionState,
     initialInvite,
