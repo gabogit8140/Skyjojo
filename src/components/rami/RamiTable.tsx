@@ -13,7 +13,7 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeRamiBotIntent } from '../../engine/rami/bot';
 import { findRamiSuggestions, findSuggestedDiscard } from '../../engine/rami/helper';
 import {
@@ -39,6 +39,7 @@ import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { RoomGameSwitcher } from '../common/RoomGameSwitcher';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { applyManualOrder, reorderCardIds } from './handReorder';
 import { RamiCardView } from './RamiCard';
 import { RamiRulesModal } from './RamiRulesModal';
 
@@ -133,7 +134,18 @@ export function RamiTable({
   const state = isOnlineSynced && externalState ? externalState : localState;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [sortMode, setSortMode] = useState<'run' | 'set'>('run');
+  const [sortMode, setSortMode] = useState<'run' | 'set' | 'manual'>('run');
+  const [manualOrder, setManualOrder] = useState<string[]>([]);
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
+  const dragStateRef = useRef<{
+    cardId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const justDraggedRef = useRef(false);
   const [hintCursor, setHintCursor] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [errorToast, setErrorToast] = useState<string | null>(null);
@@ -195,10 +207,81 @@ export function RamiTable({
     : !vsBots || activePlayer.id === focusPlayer.id;
   const opponents = state.players.filter((p) => p.id !== focusPlayer.id);
 
-  const displayedHand = useMemo(
-    () => (sortMode === 'run' ? sortHandByRun(focusPlayer.hand) : sortHandBySet(focusPlayer.hand)),
-    [focusPlayer.hand, sortMode],
-  );
+  const displayedHand = useMemo(() => {
+    if (sortMode === 'manual') return applyManualOrder(focusPlayer.hand, manualOrder);
+    return sortMode === 'run' ? sortHandByRun(focusPlayer.hand) : sortHandBySet(focusPlayer.hand);
+  }, [focusPlayer.hand, manualOrder, sortMode]);
+
+  // Reset manual card order when a new round starts
+  useEffect(() => {
+    setManualOrder([]);
+    if (sortMode === 'manual') setSortMode('run');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.roundNumber]);
+
+  const handleCardPointerDown = (cardId: string, e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    dragStateRef.current = {
+      cardId,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+  };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragStateRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+      if (!drag.active) {
+        if (dist < 8) return;
+        drag.active = true;
+        setDraggingCardId(drag.cardId);
+      }
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const cardEl = el?.closest?.('[data-rami-card-id]') as HTMLElement | null;
+      const targetId = cardEl?.getAttribute('data-rami-card-id') ?? null;
+      setDragOverCardId(targetId && targetId !== drag.cardId ? targetId : null);
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const drag = dragStateRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      dragStateRef.current = null;
+      if (!drag.active) return;
+
+      justDraggedRef.current = true;
+      window.setTimeout(() => {
+        justDraggedRef.current = false;
+      }, 60);
+
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const cardEl = el?.closest?.('[data-rami-card-id]') as HTMLElement | null;
+      const targetId = cardEl?.getAttribute('data-rami-card-id') ?? null;
+
+      if (targetId && targetId !== drag.cardId) {
+        const baseOrder =
+          sortMode === 'manual' && manualOrder.length > 0
+            ? applyManualOrder(focusPlayer.hand, manualOrder).map((c) => c.id)
+            : displayedHand.map((c) => c.id);
+        setManualOrder(reorderCardIds(baseOrder, drag.cardId, targetId));
+        setSortMode('manual');
+      }
+      setDraggingCardId(null);
+      setDragOverCardId(null);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [displayedHand, focusPlayer.hand, manualOrder, sortMode]);
 
   const selectedCards = useMemo(
     () => focusPlayer.hand.filter((c) => selectedIds.includes(c.id)),
@@ -252,6 +335,7 @@ export function RamiTable({
   const hasTableActivity = state.melds.length > 0 || state.stagedMelds.length > 0;
 
   const toggleCardSelection = (cardId: string) => {
+    if (justDraggedRef.current) return;
     setSelectedIds((prev) =>
       prev.includes(cardId) ? prev.filter((id) => id !== cardId) : [...prev, cardId],
     );
@@ -614,7 +698,10 @@ export function RamiTable({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSortMode((m) => (m === 'run' ? 'set' : 'run'))}
+              onClick={() => {
+                setSortMode((m) => (m === 'run' ? 'set' : 'run'));
+                setManualOrder([]);
+              }}
               data-testid="btn-rami-sort"
               className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
             >
@@ -623,9 +710,13 @@ export function RamiTable({
                 ? lang === 'fr'
                   ? 'Tri : Suite'
                   : 'Sort: Run'
-                : lang === 'fr'
-                  ? 'Tri : Valeur'
-                  : 'Sort: Set'}
+                : sortMode === 'set'
+                  ? lang === 'fr'
+                    ? 'Tri : Valeur'
+                    : 'Sort: Set'
+                  : lang === 'fr'
+                    ? 'Tri : Libre'
+                    : 'Sort: Manual'}
             </button>
             <button
               type="button"
@@ -757,22 +848,38 @@ export function RamiTable({
                 : 'gap-1.5 sm:gap-2 max-h-[280px]'
             }`}
           >
-            {displayedHand.map((card) => (
-              <RamiCardView
-                key={card.id}
-                card={card}
-                size={hasTableActivity ? 'md' : 'lg'}
-                selected={selectedIds.includes(card.id)}
-                newlyDrawn={
-                  isMyTurn &&
-                  state.turnStep === 'PLAY' &&
-                  state.lastDrawnCardId === card.id
-                }
-                newlyDrawnLabel={lang === 'fr' ? 'Piochée' : 'Drawn'}
-                onClick={() => toggleCardSelection(card.id)}
-                testId={`rami-card-${card.id}`}
-              />
-            ))}
+            {displayedHand.map((card) => {
+              const isDragging = draggingCardId === card.id;
+              const isDropTarget = dragOverCardId === card.id;
+              return (
+                <div
+                  key={card.id}
+                  data-rami-card-id={card.id}
+                  onPointerDown={(e) => handleCardPointerDown(card.id, e)}
+                  className={`touch-none select-none rounded-xl transition-transform duration-150 ${
+                    isDragging
+                      ? 'opacity-65 scale-105 z-30'
+                      : isDropTarget
+                        ? 'ring-2 ring-sky-400 scale-105 z-20'
+                        : ''
+                  }`}
+                >
+                  <RamiCardView
+                    card={card}
+                    size={hasTableActivity ? 'md' : 'lg'}
+                    selected={selectedIds.includes(card.id)}
+                    newlyDrawn={
+                      isMyTurn &&
+                      state.turnStep === 'PLAY' &&
+                      state.lastDrawnCardId === card.id
+                    }
+                    newlyDrawnLabel={lang === 'fr' ? 'Piochée' : 'Drawn'}
+                    onClick={() => toggleCardSelection(card.id)}
+                    testId={`rami-card-${card.id}`}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

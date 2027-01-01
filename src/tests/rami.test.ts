@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyManualOrder, reorderCardIds } from '../components/rami/handReorder';
 import { computeRamiBotIntent } from '../engine/rami/bot';
 import { createRamiDeck } from '../engine/rami/deck';
 import { computeStagedOpeningStatus, evaluateMeld } from '../engine/rami/melds';
@@ -195,6 +196,15 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     if (!unstaged.ok) return;
     expect(unstaged.state.stagedMelds).toHaveLength(0);
     expect(unstaged.state.players[1]!.hand).toHaveLength(4);
+  });
+
+  it('reorders cards manually and preserves order across draws and discards', () => {
+    const hand = [c('a', 2, 'hearts'), c('b', 5, 'clubs'), c('c', 9, 'spades'), c('d', 1, 'diamonds')];
+    const reordered = reorderCardIds(['a', 'b', 'c', 'd'], 'd', 'b');
+    expect(reordered).toEqual(['a', 'd', 'b', 'c']);
+    // Card 'b' discarded, new card 'e' drawn -> appended at the end
+    const updatedHand = [hand[0]!, hand[2]!, hand[3]!, c('e', 13, 'hearts')];
+    expect(applyManualOrder(updatedHand, reordered).map((x) => x.id)).toEqual(['a', 'd', 'c', 'e']);
   });
 
   it('DEEP FUZZ: 50 bot-vs-bot Rami rounds complete cleanly without errors', () => {
