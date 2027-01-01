@@ -1,0 +1,596 @@
+import {
+  ArrowDownUp,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Layers,
+  LogOut,
+  Play,
+  RotateCcw,
+  Trash2,
+  Trophy,
+  Undo2,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { computeRamiBotIntent } from '../../engine/rami/bot';
+import {
+  computeStagedOpeningStatus,
+  evaluateMeld,
+  sortHandByRun,
+  sortHandBySet,
+} from '../../engine/rami/melds';
+import {
+  applyRamiIntent,
+  createRamiGame,
+  DEFAULT_RAMI_CONFIG,
+} from '../../engine/rami/rules';
+import type { RamiConfig, RamiGameState, RamiIntent } from '../../engine/rami/types';
+import { useI18n } from '../../i18n/LanguageContext';
+import { BrandMark } from '../common/BrandMark';
+import { LanguageToggle } from '../common/LanguageToggle';
+import { ThemeToggle } from '../common/ThemeToggle';
+import { RamiCardView } from './RamiCard';
+import { RamiRulesModal } from './RamiRulesModal';
+
+interface RamiTableProps {
+  playerNames: string[];
+  vsBots: boolean;
+  botCount: number;
+  config?: RamiConfig;
+  onExit: () => void;
+}
+
+function localizeRamiEvent(event: string, lang: 'en' | 'fr'): string {
+  if (lang !== 'fr') return event;
+  return event
+    .replace('New Rami game!', 'Nouvelle partie de Rami !')
+    .replace('Staged cards returned to hand.', 'Cartes remises en main.')
+    .replace(/Round (\d+) — (.+) draws!/, 'Manche $1 — $2 pioche !')
+    .replace(/(.+) drew from the deck\./, '$1 a pioché.')
+    .replace(/(.+) took the discard card\./, '$1 a pris la défausse.')
+    .replace(/(.+) discarded — (.+)'s turn!/, '$1 a défaussé — tour de $2 !')
+    .replace(/(.+) extended a meld!/, '$1 a complété une combinaison !')
+    .replace(/(.+) reclaimed a Joker!/, '$1 a récupéré un Joker !')
+    .replace(/(.+) opened with (\d+) pts \(Tierce Franche ✓\)!/, '$1 a ouvert avec $2 pts (Tierce Franche ✓) !')
+    .replace(/(.+) wins round (\d+)!/, '$1 gagne la manche $2 !')
+    .replace(/RAMI SEC! (.+) wins the round \(opponents ×2\)!/, 'RAMI SEC ! $1 gagne (adversaires ×2) !')
+    .replace(/(.+) wins Rami with (\d+) pts!/, '$1 gagne le Rami avec $2 pts !')
+    .replace(/(.+) laid down a (run|set) \((\d+) pts\)!/, (_, name: string, kind: string, pts: string) =>
+      `${name} a posé ${kind === 'run' ? 'une suite' : 'un brelan'} (${pts} pts) !`,
+    )
+    .replace(/(.+) is ready to open \((\d+) pts \+ Tierce Franche ✓\)!/, '$1 peut ouvrir ($2 pts + Tierce Franche ✓) !')
+    .replace(/Staged (\d+)\/(\d+) pts — still need a strict Tierce Franche \(no Joker\)!/, '$1/$2 pts posés — manque une Tierce Franche stricte !')
+    .replace(/Tierce Franche ✓ — (\d+)\/(\d+) pts staged\./, 'Tierce Franche ✓ — $1/$2 pts posés.');
+}
+
+export function RamiTable({
+  playerNames,
+  vsBots,
+  botCount,
+  config = DEFAULT_RAMI_CONFIG,
+  onExit,
+}: RamiTableProps) {
+  const { lang } = useI18n();
+  const [state, setState] = useState<RamiGameState>(() => {
+    const botNames = ['Nova Bot', 'Atlas Bot', 'Luna Bot', 'Orion Bot'];
+    if (vsBots) {
+      const human = playerNames[0]?.trim() || (lang === 'fr' ? 'Joueur 1' : 'Player 1');
+      return createRamiGame(
+        [
+          { id: 'rm-human', name: human, isBot: false },
+          ...Array.from({ length: Math.min(4, Math.max(1, botCount)) }, (_, i) => ({
+            id: `rm-bot-${i + 1}`,
+            name: botNames[i] ?? `Bot ${i + 1}`,
+            isBot: true,
+          })),
+        ],
+        config,
+      );
+    }
+    return createRamiGame(
+      playerNames.map((n, i) => ({
+        id: `rm-p-${i + 1}`,
+        name: n.trim() || `${lang === 'fr' ? 'Joueur' : 'Player'} ${i + 1}`,
+        isBot: false,
+      })),
+      config,
+    );
+  });
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sortMode, setSortMode] = useState<'run' | 'set'>('run');
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [errorToast, setErrorToast] = useState<string | null>(null);
+
+  const showNotice = (msg: string) => {
+    setErrorToast(msg);
+    window.setTimeout(() => setErrorToast((curr) => (curr === msg ? null : curr)), 2800);
+  };
+
+  const dispatch = (actorId: string, intent: RamiIntent) => {
+    setState((prev) => {
+      const res = applyRamiIntent(prev, actorId, intent);
+      if (!res.ok) {
+        showNotice(res.error);
+        return prev;
+      }
+      setSelectedIds([]);
+      return res.state;
+    });
+  };
+
+  // Automatic local bot AI loop
+  useEffect(() => {
+    if (state.phase !== 'PLAYING') return;
+    const active = state.players[state.currentPlayerIndex];
+    if (!active?.isBot) return;
+
+    const timer = window.setTimeout(() => {
+      const intent = computeRamiBotIntent(state, active.id);
+      if (intent) dispatch(active.id, intent);
+    }, state.turnStep === 'DRAW' ? 520 : 620);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+
+  const activePlayer = state.players[state.currentPlayerIndex] ?? state.players[0]!;
+  const focusPlayer = vsBots
+    ? state.players.find((p) => !p.isBot) ?? activePlayer
+    : activePlayer;
+  const isMyTurn = !vsBots || activePlayer.id === focusPlayer.id;
+  const opponents = state.players.filter((p) => p.id !== focusPlayer.id);
+
+  const displayedHand = useMemo(
+    () => (sortMode === 'run' ? sortHandByRun(focusPlayer.hand) : sortHandBySet(focusPlayer.hand)),
+    [focusPlayer.hand, sortMode],
+  );
+
+  const selectedCards = useMemo(
+    () => focusPlayer.hand.filter((c) => selectedIds.includes(c.id)),
+    [focusPlayer.hand, selectedIds],
+  );
+
+  const selectedEval = useMemo(
+    () => (selectedCards.length >= 3 ? evaluateMeld(selectedCards) : null),
+    [selectedCards],
+  );
+
+  const stagedStatus = useMemo(
+    () => computeStagedOpeningStatus(state.stagedMelds, state.config.openingThreshold),
+    [state.config.openingThreshold, state.stagedMelds],
+  );
+
+  const discardTop = state.discardPile[state.discardPile.length - 1] ?? null;
+
+  const toggleCardSelection = (cardId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(cardId) ? prev.filter((id) => id !== cardId) : [...prev, cardId],
+    );
+  };
+
+  const handleMeldTap = (meldId: string) => {
+    if (!isMyTurn || state.turnStep !== 'PLAY' || selectedCards.length !== 1) return;
+    const single = selectedCards[0]!;
+    const meld = state.melds.find((m) => m.id === meldId);
+    if (!meld) return;
+    if (!single.isJoker && meld.cards.some((c) => c.isJoker)) {
+      const swapRes = applyRamiIntent(state, activePlayer.id, {
+        type: 'SWAP_JOKER',
+        meldId,
+        cardId: single.id,
+      });
+      if (swapRes.ok) {
+        setState(swapRes.state);
+        setSelectedIds([]);
+        return;
+      }
+    }
+    dispatch(activePlayer.id, { type: 'EXTEND_MELD', meldId, cardId: single.id });
+  };
+
+  const sortedStandings = [...state.players].sort((a, b) => a.totalScore - b.totalScore);
+  const winner = state.players.find((p) => p.id === state.winnerId) ?? sortedStandings[0];
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col" data-testid="rami-table">
+      {/* Compact Header */}
+      <header className="flex items-center justify-between px-2 sm:px-3 py-1.5 border-b border-slate-800/80 shrink-0 gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="hidden sm:flex shrink-0">
+            <BrandMark size="sm" />
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-indigo-500 text-white text-[11px] font-black uppercase tracking-wide whitespace-nowrap shrink-0">
+            Rami · {lang === 'fr' ? 'M' : 'R'}{state.roundNumber}
+          </span>
+          <span
+            className={`hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+              isMyTurn
+                ? 'bg-emerald-500 text-slate-950'
+                : 'bg-slate-800 text-slate-300'
+            }`}
+          >
+            {isMyTurn
+              ? lang === 'fr'
+                ? 'À VOUS'
+                : 'YOUR TURN'
+              : activePlayer.name}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            data-testid="btn-rami-rules"
+            aria-label={lang === 'fr' ? 'Règles du Rami' : 'Rami Rules'}
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-400/60 flex items-center justify-center gap-1 text-xs font-bold text-emerald-300"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span className="hidden sm:inline">{lang === 'fr' ? 'Règles' : 'Rules'}</span>
+          </button>
+          <ThemeToggle />
+          <LanguageToggle />
+          <button
+            type="button"
+            onClick={onExit}
+            data-testid="btn-exit-rami"
+            aria-label={lang === 'fr' ? 'Quitter Rami' : 'Exit Rami'}
+            className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-slate-300"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="flex-1 min-h-0 flex flex-col px-2.5 sm:px-4 py-1.5 gap-1.5 max-w-4xl w-full mx-auto overflow-hidden">
+        {/* Opponents Compact Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          {opponents.map((opp) => {
+            const turn = state.phase === 'PLAYING' && activePlayer.id === opp.id;
+            return (
+              <div
+                key={opp.id}
+                className={`shrink-0 px-2.5 py-1 rounded-xl border text-[11px] flex items-center gap-2 ${
+                  turn
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-black'
+                    : 'bg-slate-900/85 border-slate-800 text-slate-200 font-bold'
+                }`}
+              >
+                <span className="truncate max-w-[78px]">{opp.name}</span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {opp.hand.length}🃏
+                </span>
+                <span className="text-[10px] font-black text-amber-300">{opp.totalScore}p</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Center Piles + Strict Tierce Franche Status */}
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/85 border border-slate-800 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!isMyTurn || state.turnStep !== 'DRAW'}
+              onClick={() => dispatch(activePlayer.id, { type: 'DRAW_DECK' })}
+              data-testid="btn-rami-draw-deck"
+              className={`w-11 h-15 rounded-lg border-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-black premium-card-back text-white transition-transform active:scale-95 ${
+                isMyTurn && state.turnStep === 'DRAW'
+                  ? 'border-emerald-300 ring-2 ring-emerald-400/80 cursor-pointer'
+                  : 'border-slate-500 opacity-75'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-[#e2cca0]" />
+              <span>{state.deck.length}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!isMyTurn || state.turnStep !== 'DRAW' || !discardTop}
+              onClick={() => dispatch(activePlayer.id, { type: 'DRAW_DISCARD' })}
+              data-testid="btn-rami-draw-discard"
+              className={`rounded-lg transition-transform active:scale-95 ${
+                isMyTurn && state.turnStep === 'DRAW' && discardTop
+                  ? 'ring-2 ring-amber-400/90 cursor-pointer'
+                  : 'opacity-85'
+              }`}
+            >
+              {discardTop ? (
+                <RamiCardView card={discardTop} size="sm" />
+              ) : (
+                <div className="w-11 h-15 rounded-lg border border-dashed border-slate-600 flex items-center justify-center text-[9px] text-slate-400">
+                  —
+                </div>
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 min-w-0 text-right space-y-0.5">
+            <div className="text-[11px] font-extrabold text-emerald-300 truncate">
+              {localizeRamiEvent(state.lastEvent, lang)}
+            </div>
+            {!focusPlayer.opened ? (
+              <div
+                data-testid="rami-opening-status"
+                className="flex items-center justify-end gap-2 text-[10px] font-black flex-wrap"
+              >
+                <span
+                  className={`inline-flex items-center gap-0.5 ${
+                    stagedStatus.hasPureRun ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {stagedStatus.hasPureRun ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : (
+                    <XCircle className="w-3 h-3" />
+                  )}
+                  {lang === 'fr' ? 'Tierce franche' : 'Pure run'}
+                </span>
+                <span className="text-amber-300">
+                  {stagedStatus.points}/{state.config.openingThreshold} pts
+                </span>
+              </div>
+            ) : (
+              <div className="text-[10px] font-black text-emerald-300">
+                ✓ {lang === 'fr' ? 'Ouvert — collage libre' : 'Opened — free play'}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Table Melds Area (scrollable vertically, tap a meld to extend/swap Joker) */}
+        <div
+          className="flex-1 min-h-[74px] overflow-y-auto rounded-2xl felt-tray border border-white/15 p-2 space-y-2"
+          data-testid="rami-melds-area"
+        >
+          {state.stagedMelds.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-black uppercase text-amber-300 px-1">
+                {lang === 'fr' ? 'Ouverture en cours…' : 'Staged Opening…'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.stagedMelds.map((meld) => (
+                  <div
+                    key={meld.id}
+                    className={`flex items-center gap-0.5 p-1 rounded-xl border-2 border-dashed ${
+                      meld.isPureRun
+                        ? 'border-emerald-400 bg-emerald-500/15'
+                        : 'border-amber-400 bg-amber-500/15'
+                    }`}
+                  >
+                    {meld.cards.map((c) => (
+                      <RamiCardView key={c.id} card={c} size="xs" />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {state.melds.length === 0 && state.stagedMelds.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-[11px] font-semibold text-slate-200/80 text-center px-4">
+              {lang === 'fr'
+                ? 'Aucune combinaison posée. Ouvrez avec une Tierce Franche stricte (sans Joker) + points requis.'
+                : 'No melds on table yet. Open with a strict pure run (no Joker) + required points.'}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {state.melds.map((meld) => (
+                <button
+                  key={meld.id}
+                  type="button"
+                  onClick={() => handleMeldTap(meld.id)}
+                  className={`flex items-center gap-0.5 p-1 rounded-xl border bg-slate-950/60 transition-colors ${
+                    focusPlayer.opened && selectedCards.length === 1 && isMyTurn && state.turnStep === 'PLAY'
+                      ? 'border-emerald-400 hover:bg-emerald-500/20 cursor-pointer'
+                      : 'border-white/20'
+                  }`}
+                >
+                  {meld.cards.map((c) => (
+                    <RamiCardView key={c.id} card={c} size="xs" />
+                  ))}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Context Action Dock (1-tap, zero drag required) */}
+        <div className="flex items-center gap-1.5 flex-wrap justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setSortMode((m) => (m === 'run' ? 'set' : 'run'))}
+            data-testid="btn-rami-sort"
+            className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+          >
+            <ArrowDownUp className="w-3.5 h-3.5" />
+            {sortMode === 'run'
+              ? lang === 'fr'
+                ? 'Tri : Suite'
+                : 'Sort: Run'
+              : lang === 'fr'
+                ? 'Tri : Valeur'
+                : 'Sort: Set'}
+          </button>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {state.stagedMelds.length > 0 && isMyTurn && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => dispatch(activePlayer.id, { type: 'CANCEL_STAGED' })}
+                  className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  {lang === 'fr' ? 'Annuler' : 'Undo'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!stagedStatus.canOpen}
+                  onClick={() => dispatch(activePlayer.id, { type: 'CONFIRM_OPENING' })}
+                  data-testid="btn-rami-confirm-open"
+                  className="min-h-[38px] px-3 rounded-xl bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[11px] font-black flex items-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  {lang === 'fr' ? 'Ouvrir' : 'Open'} ({stagedStatus.points}/{state.config.openingThreshold})
+                </button>
+              </>
+            )}
+
+            {isMyTurn && state.turnStep === 'PLAY' && selectedCards.length >= 3 && (
+              <button
+                type="button"
+                disabled={!selectedEval}
+                onClick={() =>
+                  dispatch(activePlayer.id, {
+                    type: 'STAGE_MELD',
+                    cardIds: selectedIds,
+                  })
+                }
+                data-testid="btn-rami-stage-meld"
+                className="min-h-[38px] px-3 rounded-xl bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-black flex items-center gap-1"
+              >
+                {selectedEval
+                  ? `${lang === 'fr' ? 'Poser' : 'Meld'} (${selectedEval.points}p${selectedEval.isPureRun ? ' · Franche ✓' : ''})`
+                  : lang === 'fr'
+                    ? 'Invalide'
+                    : 'Invalid'}
+              </button>
+            )}
+
+            {isMyTurn && state.turnStep === 'PLAY' && selectedCards.length === 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch(activePlayer.id, {
+                    type: 'DISCARD',
+                    cardId: selectedCards[0]!.id,
+                  })
+                }
+                data-testid="btn-rami-discard"
+                className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 shadow-md"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {lang === 'fr' ? 'Défausser' : 'Discard'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Player Hand — Priority Mobile Display (7 cards/row = 14 cards visible in 2 rows, zero clip on lift!) */}
+        <div
+          className="rounded-2xl bg-slate-900/95 border-2 border-emerald-400/50 px-1.5 sm:px-2 py-1.5 shrink-0 shadow-xl"
+          data-testid="rami-hand"
+        >
+          <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5 pt-3.5 pb-1 max-h-[210px] overflow-y-auto">
+            {displayedHand.map((card) => (
+              <RamiCardView
+                key={card.id}
+                card={card}
+                size="md"
+                selected={selectedIds.includes(card.id)}
+                onClick={() => toggleCardSelection(card.id)}
+                disabled={!isMyTurn}
+                testId={`rami-card-${card.id}`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Round End / Game End Modal */}
+      {(state.phase === 'ROUND_END' || state.phase === 'GAME_END') && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 p-5 space-y-4 shadow-2xl">
+            <div className="text-center space-y-1">
+              <Trophy className="w-10 h-10 text-amber-400 mx-auto" />
+              <h2 className="text-lg font-black text-white">
+                {state.phase === 'GAME_END'
+                  ? lang === 'fr'
+                    ? `${winner?.name} gagne le Rami !`
+                    : `${winner?.name} wins Rami!`
+                  : state.lastRoundSummary?.isRamiSec
+                    ? 'RAMI SEC! (×2)'
+                    : lang === 'fr'
+                      ? `Fin de manche ${state.roundNumber}`
+                      : `Round ${state.roundNumber} Complete`}
+              </h2>
+            </div>
+
+            <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
+              {sortedStandings.map((p, idx) => {
+                const entry = state.lastRoundSummary?.scores[p.id];
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/85 border border-slate-800 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-black text-slate-400 w-5">#{idx + 1}</span>
+                      <span className="font-extrabold text-white truncate">{p.name}</span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-slate-400 font-bold">+{entry?.roundScore ?? 0}</span>
+                      <span className="font-black text-amber-300 w-9 text-right">{p.totalScore}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onExit}
+                className="min-h-[46px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+              >
+                {lang === 'fr' ? 'Accueil' : 'Home'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch(state.players[0]!.id, {
+                    type: state.phase === 'GAME_END' ? 'REMATCH' : 'START_NEXT_ROUND',
+                  })
+                }
+                className="min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5"
+              >
+                {state.phase === 'GAME_END' ? (
+                  <>
+                    <RotateCcw className="w-4 h-4" />
+                    {lang === 'fr' ? 'Revanche' : 'Rematch'}
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-current" />
+                    {lang === 'fr' ? 'Manche suivante' : 'Next Round'}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {errorToast && (
+        <div
+          role="alert"
+          className="fixed left-1/2 -translate-x-1/2 bottom-5 z-50 px-4 py-2 rounded-xl bg-rose-950 border border-rose-500/70 text-rose-100 text-xs font-bold shadow-xl max-w-[92vw] text-center"
+        >
+          {errorToast}
+        </div>
+      )}
+
+      <RamiRulesModal
+        open={rulesOpen}
+        openingThreshold={state.config.openingThreshold}
+        targetScore={state.config.targetScore}
+        onClose={() => setRulesOpen(false)}
+      />
+    </div>
+  );
+}

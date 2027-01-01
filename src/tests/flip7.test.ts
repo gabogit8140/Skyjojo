@@ -46,6 +46,7 @@ describe('Flip 7 Engine', () => {
     const p1 = game.players[0]!;
     p1.numbers = [1, 2, 3, 4, 5, 6, 7]; // sum = 28
     p1.modifiers = ['x2', '+10'];
+    p1.luckyBonus = 0;
     p1.achievedFlip7 = true;
     p1.status = 'active';
     // (28 * 2) + 10 + 15 = 81

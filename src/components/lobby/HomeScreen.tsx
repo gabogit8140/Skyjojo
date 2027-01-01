@@ -1,5 +1,5 @@
-import { BookOpen, Bot, Check, ClipboardPaste, Copy, Lock, Play, QrCode, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { BookOpen, Bot, Check, ClipboardPaste, Copy, Lock, Pencil, Play, QrCode, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, Users, Wifi, Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DisplayNameSchema,
   PassphraseSchema,
@@ -76,6 +76,8 @@ export function HomeScreen({
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
   const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
   const [handoffCopied, setHandoffCopied] = useState<boolean>(false);
+  const [showManualCreds, setShowManualCreds] = useState<boolean>(() => !initialInvite);
+  const guestNameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!initialInvite) return;
@@ -83,8 +85,15 @@ export function HomeScreen({
     setRoomCode(initialInvite.roomCode);
     setPassphrase(initialInvite.passphrase);
     if (initialInvite.roomName) setRoomName(initialInvite.roomName);
+    setShowManualCreds(false);
     setFormError(null);
-  }, [initialInvite]);
+    setQrScannedBanner(
+      lang === 'fr'
+        ? `Invitation prête : ${initialInvite.roomName ? `« ${initialInvite.roomName} » (${initialInvite.roomCode})` : initialInvite.roomCode}. Entrez votre pseudo pour rejoindre !`
+        : `Invite ready: ${initialInvite.roomName ? `"${initialInvite.roomName}" (${initialInvite.roomCode})` : initialInvite.roomCode}. Enter your display name to join!`,
+    );
+    window.setTimeout(() => guestNameInputRef.current?.focus(), 60);
+  }, [initialInvite, lang]);
 
   const isStandalone =
     typeof window !== 'undefined' &&
@@ -152,6 +161,8 @@ export function HomeScreen({
       setRoomCode(parsedInvite.roomCode);
       setPassphrase(parsedInvite.passphrase);
       if (parsedInvite.roomName) setRoomName(parsedInvite.roomName);
+      setShowManualCreds(false);
+      setFormError(null);
       setQrScannedBanner(
         lang === 'fr'
           ? `Salon ${parsedInvite.roomName || parsedInvite.roomCode} détecté !`
@@ -160,6 +171,24 @@ export function HomeScreen({
       return;
     }
     setRoomCode(raw.toUpperCase());
+  };
+
+  const handlePassphraseChange = (raw: string) => {
+    const parsedInvite = parseAnyInviteInput(raw);
+    if (parsedInvite) {
+      setRoomCode(parsedInvite.roomCode);
+      setPassphrase(parsedInvite.passphrase);
+      if (parsedInvite.roomName) setRoomName(parsedInvite.roomName);
+      setShowManualCreds(false);
+      setFormError(null);
+      setQrScannedBanner(
+        lang === 'fr'
+          ? `Salon ${parsedInvite.roomName || parsedInvite.roomCode} détecté !`
+          : `Room ${parsedInvite.roomName || parsedInvite.roomCode} detected!`,
+      );
+      return;
+    }
+    setPassphrase(raw);
   };
 
   const handleCreate = (e: React.FormEvent) => {
@@ -484,65 +513,13 @@ export function HomeScreen({
 
             {tab === 'join' && (
               <form onSubmit={handleJoin} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">
-                    {t.home.displayName}
-                  </label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t.home.guestPlaceholder}
-                    maxLength={20}
-                    data-testid="input-guest-name"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-400"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      {t.home.roomCode}
-                    </label>
-                    <input
-                      type="text"
-                      value={roomCode}
-                      onChange={(e) => handleRoomCodeChange(e.target.value)}
-                      placeholder="ABC123"
-                      maxLength={240}
-                      data-testid="input-room-code"
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono uppercase tracking-wider text-sm focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      {t.home.passphrase}
-                    </label>
-                    <input
-                      type="text"
-                      value={passphrase}
-                      onChange={(e) => setPassphrase(e.target.value)}
-                      placeholder="coral-fox-42"
-                      maxLength={64}
-                      data-testid="input-passphrase"
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                </div>
-                {qrScannedBanner && (
-                  <p
-                    data-testid="qr-scanned-banner"
-                    className="text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded-xl px-3 py-2 text-center"
-                  >
-                    {qrScannedBanner}
-                  </p>
-                )}
-                {formError && <p className="text-xs font-semibold text-rose-400">{formError}</p>}
+                {/* Quick Invite Actions visible immediately at the top on mobile */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setScannerOpen(true)}
                     data-testid="btn-scan-qr"
-                    className="min-h-[42px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-400/45 text-emerald-300 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/55 text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <QrCode className="w-4 h-4 shrink-0" />
                     <span className="truncate">{lang === 'fr' ? 'Scanner QR' : 'Scan QR'}</span>
@@ -551,21 +528,132 @@ export function HomeScreen({
                     type="button"
                     onClick={() => void handlePasteInviteFromClipboard()}
                     data-testid="btn-paste-invite"
-                    className="min-h-[42px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-indigo-400/45 text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/55 text-indigo-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <ClipboardPaste className="w-4 h-4 shrink-0" />
                     <span className="truncate">
-                      {lang === 'fr' ? 'Coller l’invitation' : 'Paste Invite'}
+                      {lang === 'fr' ? 'Coller le lien' : 'Paste Link'}
                     </span>
                   </button>
                 </div>
+
+                {qrScannedBanner && (
+                  <p
+                    data-testid="qr-scanned-banner"
+                    className="text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/45 rounded-xl px-3 py-2 text-center"
+                  >
+                    {qrScannedBanner}
+                  </p>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    {t.home.displayName}
+                  </label>
+                  <input
+                    ref={guestNameInputRef}
+                    type="text"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder={t.home.guestPlaceholder}
+                    maxLength={20}
+                    autoComplete="nickname"
+                    enterKeyHint={roomCode && passphrase ? 'go' : 'next'}
+                    data-testid="input-guest-name"
+                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-base sm:text-sm focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+
+                {/* Compact summary when code+key are already prefilled (link/QR/paste), expandable to edit */}
+                {!showManualCreds && roomCode && passphrase ? (
+                  <div
+                    data-testid="prefilled-invite-summary"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/85 border border-emerald-400/45"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white truncate">
+                          {roomName || `${lang === 'fr' ? 'Salon' : 'Room'} ${roomCode}`}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 truncate">
+                          {roomCode} · {passphrase}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualCreds(true)}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1 shrink-0"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      {lang === 'fr' ? 'Modifier' : 'Edit'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {t.home.roomCode}
+                      </label>
+                      <input
+                        type="text"
+                        value={roomCode}
+                        onChange={(e) => handleRoomCodeChange(e.target.value)}
+                        placeholder="ABC123"
+                        maxLength={240}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        enterKeyHint="next"
+                        data-testid="input-room-code"
+                        className="w-full min-h-[46px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono uppercase tracking-wider text-base sm:text-sm focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {t.home.passphrase}
+                      </label>
+                      <input
+                        type="text"
+                        value={passphrase}
+                        onChange={(e) => handlePassphraseChange(e.target.value)}
+                        placeholder="coral-fox-42"
+                        maxLength={240}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="go"
+                        data-testid="input-passphrase"
+                        className="w-full min-h-[46px] px-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base sm:text-sm focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formError && (
+                  <p
+                    role="alert"
+                    className="text-xs font-bold text-rose-300 bg-rose-500/15 border border-rose-400/40 rounded-xl px-3 py-2 text-center"
+                  >
+                    {formError}
+                  </p>
+                )}
+
                 <button
                   type="submit"
                   data-testid="btn-join-room"
-                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-indigo-500 to-emerald-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
+                  className="w-full min-h-[50px] rounded-xl bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-400 hover:to-emerald-400 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-transform"
                 >
                   <Lock className="w-4 h-4" />
-                  {t.home.joinRoomBtn}
+                  {roomName
+                    ? `${t.home.joinRoomBtn} · ${roomName}`
+                    : t.home.joinRoomBtn}
                 </button>
               </form>
             )}
@@ -801,6 +889,7 @@ export function HomeScreen({
         onScanned={(code, pass) => {
           setRoomCode(code);
           setPassphrase(pass);
+          setShowManualCreds(false);
           setScannerOpen(false);
           setFormError(null);
           const parsedName = DisplayNameSchema.safeParse(name);
@@ -812,6 +901,7 @@ export function HomeScreen({
                 ? `QR scanné (${code}) ! Entrez votre pseudo ci-dessus pour rejoindre.`
                 : `QR scanned (${code})! Enter your display name above to join.`,
             );
+            window.setTimeout(() => guestNameInputRef.current?.focus(), 60);
           }
         }}
         onClose={() => setScannerOpen(false)}

@@ -1,11 +1,14 @@
-import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { AlertCircle, ArrowLeft, Loader2, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { BrandMark } from './components/common/BrandMark';
 import { Flip7Table } from './components/flip7/Flip7Table';
 import { GameTable } from './components/game/GameTable';
 import { SafeViewport } from './components/layout/SafeViewport';
+import { GameHub } from './components/lobby/GameHub';
 import { HomeScreen } from './components/lobby/HomeScreen';
 import { LobbyScreen } from './components/lobby/LobbyScreen';
+import { RamiTable } from './components/rami/RamiTable';
+import type { RamiConfig } from './engine/rami/types';
 import { useGameSession } from './hooks/useGameSession';
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { ThemeProvider } from './theme/ThemeContext';
@@ -13,13 +16,48 @@ import { ThemeProvider } from './theme/ThemeContext';
 function SkyjojoShell() {
   const { lang, t } = useI18n();
   const { state, initialInvite, actions } = useGameSession();
+  const [selectedView, setSelectedView] = useState<'hub' | 'skyjo'>(() =>
+    initialInvite ? 'skyjo' : 'hub',
+  );
   const [flip7Config, setFlip7Config] = useState<{
     playerNames: string[];
     vsBots: boolean;
     botCount: number;
   } | null>(null);
+  const [ramiConfig, setRamiConfig] = useState<{
+    playerNames: string[];
+    vsBots: boolean;
+    botCount: number;
+    config: RamiConfig;
+  } | null>(null);
+  const [slowConnect, setSlowConnect] = useState(false);
+
+  useEffect(() => {
+    if (initialInvite) setSelectedView('skyjo');
+  }, [initialInvite]);
+
+  useEffect(() => {
+    if (state.status !== 'connecting') {
+      setSlowConnect(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowConnect(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [state.status]);
 
   const renderContent = () => {
+    if (ramiConfig) {
+      return (
+        <RamiTable
+          playerNames={ramiConfig.playerNames}
+          vsBots={ramiConfig.vsBots}
+          botCount={ramiConfig.botCount}
+          config={ramiConfig.config}
+          onExit={() => setRamiConfig(null)}
+        />
+      );
+    }
+
     if (flip7Config) {
       return (
         <Flip7Table
@@ -31,9 +69,35 @@ function SkyjojoShell() {
       );
     }
 
+    if (state.mode === 'idle' && selectedView === 'hub') {
+      return (
+        <GameHub
+          onSelectSkyjo={() => setSelectedView('skyjo')}
+          onStartFlip7={(playerNames, vsBots, botCount) =>
+            setFlip7Config({ playerNames, vsBots, botCount })
+          }
+          onStartRami={(playerNames, vsBots, botCount, config) =>
+            setRamiConfig({ playerNames, vsBots, botCount, config })
+          }
+        />
+      );
+    }
+
     if (state.mode === 'idle') {
       return (
-        <HomeScreen
+        <div className="flex-1 min-h-0 flex flex-col">
+          <div className="px-3 pt-2 shrink-0 flex items-center">
+            <button
+              type="button"
+              onClick={() => setSelectedView('hub')}
+              data-testid="btn-back-to-hub"
+              className="min-h-[34px] px-2.5 rounded-xl bg-slate-900/85 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              {lang === 'fr' ? 'Jeux' : 'Games'}
+            </button>
+          </div>
+          <HomeScreen
           initialInvite={initialInvite}
           savedMatch={state.savedMatch}
           savedRooms={state.savedRooms}
@@ -59,6 +123,7 @@ function SkyjojoShell() {
           onNotifyRoom={actions.notifyRoomFriends}
           onDismissPing={actions.dismissIncomingPing}
         />
+        </div>
       );
     }
 
@@ -87,6 +152,14 @@ function SkyjojoShell() {
                   ? t.connecting.deniedTitle
                   : t.connecting.connectingTitle}
             </h2>
+            {(state.roomCode || state.roomName) && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950 border border-slate-700 text-[11px] font-bold text-emerald-300 max-w-full truncate">
+                {state.roomName && <span className="truncate">{state.roomName}</span>}
+                {state.roomCode && (
+                  <span className="font-mono text-slate-400 shrink-0">{state.roomCode}</span>
+                )}
+              </div>
+            )}
             <p className="text-xs text-slate-400">
               {state.status === 'waiting-approval' && state.statusMessage
                 ? lang === 'fr'
@@ -102,6 +175,13 @@ function SkyjojoShell() {
                       : (state.statusMessage ?? t.connecting.defaultMsg)
                     : t.connecting.defaultMsg}
             </p>
+            {slowConnect && state.status === 'connecting' && (
+              <p className="text-[11px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-400/40 rounded-xl px-3 py-2">
+                {lang === 'fr'
+                  ? 'La connexion prend plus de temps que prévu. Vérifiez que l’hôte a bien ouvert le salon et que le code/clé est exact.'
+                  : 'Taking longer than usual. Make sure the host has the room open and the room code/key is exact.'}
+              </p>
+            )}
             <button
               type="button"
               onClick={actions.disconnect}

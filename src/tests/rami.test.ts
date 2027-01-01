@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { computeRamiBotIntent } from '../engine/rami/bot';
+import { createRamiDeck } from '../engine/rami/deck';
+import { computeStagedOpeningStatus, evaluateMeld } from '../engine/rami/melds';
+import { applyRamiIntent, createRamiGame } from '../engine/rami/rules';
+import type { RamiCard, RamiSuit } from '../engine/rami/types';
+
+function c(id: string, rank: number, suit: RamiSuit | null, isJoker = false): RamiCard {
+  return { id, rank, suit, isJoker };
+}
+
+describe('Rami Engine (Strict Tierce Franche)', () => {
+  it('creates exact 108-card deck (2x52 + 4 Jokers) with opaque unique IDs', () => {
+    const deck = createRamiDeck();
+    expect(deck).toHaveLength(108);
+    expect(new Set(deck.map((x) => x.id)).size).toBe(108);
+    expect(deck.filter((x) => x.isJoker)).toHaveLength(4);
+    expect(deck.filter((x) => !x.isJoker)).toHaveLength(104);
+  });
+
+  it('enforces STRICT tierce franche (no Joker inside, no K-A-2 wrap)', () => {
+    // Valid pure runs
+    const lowRun = evaluateMeld([c('1', 1, 'spades'), c('2', 2, 'spades'), c('3', 3, 'spades')]);
+    expect(lowRun?.isPureRun).toBe(true);
+    expect(lowRun?.points).toBe(6);
+
+    const highRun = evaluateMeld([c('1', 12, 'clubs'), c('2', 13, 'clubs'), c('3', 1, 'clubs')]);
+    expect(highRun?.isPureRun).toBe(true);
+    expect(highRun?.points).toBe(31);
+
+    // STRICT: 4-5-6-Joker is a valid run meld AFTER opening, but NOT a pure tierce franche!
+    const runWithJoker = evaluateMeld([
+      c('1', 4, 'hearts'),
+      c('2', 5, 'hearts'),
+      c('3', 6, 'hearts'),
+      c('j', 0, null, true),
+    ]);
+    expect(runWithJoker).not.toBeNull();
+    expect(runWithJoker?.isPureRun).toBe(false);
+
+    // Wrap K-A-2 is forbidden
+    expect(evaluateMeld([c('1', 13, 'spades'), c('2', 1, 'spades'), c('3', 2, 'spades')])).toBeNull();
+
+    // Opening status check
+    const cannotOpenWithoutPure = computeStagedOpeningStatus(
+      [
+        {
+          id: 'm1',
+          ownerId: 'p1',
+          kind: 'run',
+          cards: [c('1', 4, 'hearts'), c('2', 5, 'hearts'), c('3', 6, 'hearts'), c('j', 0, null, true)],
+          isPureRun: false,
+        },
+        {
+          id: 'm2',
+          ownerId: 'p1',
+          kind: 'set',
+          cards: [c('a', 13, 'spades'), c('b', 13, 'hearts'), c('c', 13, 'clubs')],
+          isPureRun: false,
+        },
+      ],
+      51,
+    );
+    expect(cannotOpenWithoutPure.points).toBeGreaterThanOrEqual(51);
+    expect(cannotOpenWithoutPure.hasPureRun).toBe(false);
+    expect(cannotOpenWithoutPure.canOpen).toBe(false);
+  });
+
+  it('requires BOTH strict tierce franche AND 51 pts to confirm opening, then allows extending & Joker swap', () => {
+    const game = createRamiGame(
+      [
+        { id: 'p1', name: 'Alice' },
+        { id: 'p2', name: 'Bob' },
+      ],
+      { openingThreshold: 51, targetScore: 200 },
+    );
+    const alice = game.players[0]!;
+    alice.hand = [
+      c('h10', 10, 'hearts'),
+      c('hj', 11, 'hearts'),
+      c('hq', 12, 'hearts'), // 30 pts pure run
+      c('ks', 13, 'spades'),
+      c('kh', 13, 'hearts'),
+      c('jk', 0, null, true), // 30 pts set with Joker
+      c('c2', 2, 'clubs'),
+      c('kc', 13, 'clubs'), // natural K♣ to reclaim Joker after opening
+    ];
+    game.currentPlayerIndex = 0;
+    game.turnStep = 'PLAY';
+
+    // Stage pure run (30 pts -> not enough yet)
+    const r1 = applyRamiIntent(game, 'p1', { type: 'STAGE_MELD', cardIds: ['h10', 'hj', 'hq'] });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(applyRamiIntent(r1.state, 'p1', { type: 'CONFIRM_OPENING' }).ok).toBe(false);
+
+    // Stage set with Joker (+30 -> 60 pts + pure run ✓)
+    const r2 = applyRamiIntent(r1.state, 'p1', { type: 'STAGE_MELD', cardIds: ['ks', 'kh', 'jk'] });
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+
+    const r3 = applyRamiIntent(r2.state, 'p1', { type: 'CONFIRM_OPENING' });
+    expect(r3.ok).toBe(true);
+    if (!r3.ok) return;
+    expect(r3.state.players[0]!.opened).toBe(true);
+
+    // Reclaim Joker from the King set using natural K♣
+    const setMeld = r3.state.melds.find((m) => m.kind === 'set')!;
+    const r4 = applyRamiIntent(r3.state, 'p1', {
+      type: 'SWAP_JOKER',
+      meldId: setMeld.id,
+      cardId: 'kc',
+    });
+    expect(r4.ok).toBe(true);
+    if (!r4.ok) return;
+    expect(r4.state.players[0]!.hand.some((x) => x.isJoker)).toBe(true);
+  });
+
+  it('DEEP FUZZ: 20 bot-vs-bot Rami rounds complete cleanly without errors', () => {
+    for (let i = 0; i < 20; i += 1) {
+      let state = createRamiGame(
+        [
+          { id: 'b1', name: 'Bot 1', isBot: true },
+          { id: 'b2', name: 'Bot 2', isBot: true },
+          { id: 'b3', name: 'Bot 3', isBot: true },
+        ],
+        { openingThreshold: i % 2 === 0 ? 51 : 30, targetScore: 100 },
+      );
+
+      let steps = 0;
+      while (state.phase === 'PLAYING' && steps < 400) {
+        steps += 1;
+        const activeId = state.players[state.currentPlayerIndex]!.id;
+        const intent = computeRamiBotIntent(state, activeId);
+        expect(intent).not.toBeNull();
+        if (!intent) break;
+        const res = applyRamiIntent(state, activeId, intent);
+        expect(res.ok).toBe(true);
+        if (!res.ok) break;
+        state = res.state;
+      }
+
+      for (const p of state.players) {
+        expect(Number.isFinite(p.totalScore)).toBe(true);
+        expect(p.totalScore).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+});

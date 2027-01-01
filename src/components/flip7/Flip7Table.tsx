@@ -71,6 +71,30 @@ function StatusPill({ player, lang }: { player: Flip7PlayerState; lang: 'en' | '
   );
 }
 
+function localizeFlip7Event(event: string, lang: 'en' | 'fr'): string {
+  if (lang !== 'fr') return event;
+  return event
+    .replace('New Flip 7 game ready!', 'Nouvelle partie de Flip 7 prête !')
+    .replace(/Round (\d+) — (.+)'s turn!/, 'Manche $1 — Tour de $2 !')
+    .replace(/Round (\d+) complete!/, 'Manche $1 terminée !')
+    .replace(/FLIP 7! Round (\d+) complete \(\+15 bonus\)!/, 'FLIP 7 ! Manche $1 terminée (+15 bonus) !')
+    .replace(/(.+) wins Flip 7 with (\d+) points!/, '$1 gagne Flip 7 avec $2 points !')
+    .replace(/(.+) flipped a (\d+) \((\d+)\/7\)\./, '$1 a retourné un $2 ($3/7).')
+    .replace(/(.+) grabbed modifier (.+)!/, '$1 a gagné le bonus $2 !')
+    .replace(/(.+) drew a duplicate (\d+) and BUSTED!/, '$1 a pioché un doublon ($2) et BRÛLE !')
+    .replace(/(.+) used Second Chance to avoid busting on (\d+)!/, '$1 utilise Seconde Chance contre le $2 !')
+    .replace(/(.+) stayed and banked (\d+) pts!/, '$1 reste et sécurise $2 pts !')
+    .replace(/(.+) was FROZEN and banked (\d+) pts!/, '$1 est GELÉ et sécurise $2 pts !')
+    .replace(/(.+) was FROZEN!/, '$1 est GELÉ !')
+    .replace(/(.+) is protected by Second Chance!/, '$1 est protégé par Seconde Chance !')
+    .replace(/(.+) received Second Chance!/, '$1 a reçu Seconde Chance !')
+    .replace(/(.+) survived Flip 3 \((\d+) cards drawn\)!/, '$1 a survécu à Flip 3 ($2 cartes) !')
+    .replace(/(.+) drew (FREEZE|FLIP 3|SECOND CHANCE) — choose a target player!/, '$1 a pioché $2 — choisissez une cible !')
+    .replace(/(.+) drew a WILD Star \((\d+)\/7 — never busts\)!/, '$1 a pioché une Étoile WILD ($2/7) !')
+    .replace(/(.+) drew LUCKY \+5 bonus points!/, '$1 a pioché CHANCE +5 pts !')
+    .replace(/(.+) cast ORACLE and peeks at the next (\d+) card\(s\)!/, '$1 lance ORACLE et voit les $2 prochaines cartes !');
+}
+
 export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7TableProps) {
   const { lang } = useI18n();
   const [state, setState] = useState<Flip7GameState>(() => {
@@ -151,11 +175,13 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
   return (
     <div className="flex-1 min-h-0 flex flex-col" data-testid="flip7-table">
       {/* Header */}
-      <header className="flex items-center justify-between px-3 sm:px-5 py-2 border-b border-slate-800/80 shrink-0 gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <BrandMark size="sm" />
-          <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[11px] font-black uppercase tracking-wide shrink-0">
-            Flip 7 · R{state.roundNumber}
+      <header className="flex items-center justify-between px-2.5 sm:px-5 py-2 border-b border-slate-800/80 shrink-0 gap-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="hidden sm:flex shrink-0">
+            <BrandMark size="sm" />
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[11px] font-black uppercase tracking-wide whitespace-nowrap shrink-0">
+            Flip 7 · {lang === 'fr' ? 'M' : 'R'}{state.roundNumber}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -193,7 +219,7 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
           data-testid="flip7-event-banner"
           className="px-3.5 py-2 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs font-bold text-emerald-300 flex items-center justify-between gap-2"
         >
-          <span className="truncate">{state.lastEvent}</span>
+          <span className="truncate">{localizeFlip7Event(state.lastEvent, lang)}</span>
           <span className="text-[11px] font-extrabold text-amber-300 shrink-0">
             {lang === 'fr' ? 'Objectif' : 'Goal'}: {state.targetScore}
           </span>
