@@ -517,7 +517,7 @@ export function GameTable({
           {helperEnabled && (
             <div
               data-testid="helper-tip-bar"
-              className="w-full max-w-xl px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-[11px] sm:text-xs font-medium text-amber-100/95 flex items-center justify-center gap-1.5 text-center"
+              className="w-full max-w-xl px-3 py-1.5 rounded-xl bg-amber-950/90 border border-amber-400/70 text-[11px] sm:text-xs font-bold text-amber-100 flex items-center justify-center gap-1.5 text-center shadow-lg"
             >
               <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span className="line-clamp-2">{helperTip}</span>

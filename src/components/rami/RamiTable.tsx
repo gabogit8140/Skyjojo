@@ -1039,7 +1039,7 @@ export function RamiTable({
       {errorToast && (
         <div
           role="alert"
-          className="fixed left-1/2 -translate-x-1/2 bottom-5 z-50 px-4 py-2 rounded-xl bg-rose-950 border border-rose-500/70 text-rose-100 text-xs font-bold shadow-xl max-w-[92vw] text-center"
+          className="fixed left-1/2 -translate-x-1/2 bottom-5 z-50 px-4 py-2.5 rounded-xl bg-rose-950 border-2 border-rose-400 text-rose-50 text-xs font-extrabold shadow-2xl max-w-[92vw] text-center"
         >
           {errorToast}
         </div>
