@@ -64,6 +64,7 @@ describe('Flip 7 Engine', () => {
     const p1 = game.players[0]!;
     p1.numbers = [1, 2, 3, 4, 5, 6];
     p1.modifiers = [];
+    p1.luckyBonus = 0;
     p1.secondChance = true;
     p1.status = 'active';
     game.currentPlayerIndex = 0;

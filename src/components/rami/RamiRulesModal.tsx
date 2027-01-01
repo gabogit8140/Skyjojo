@@ -92,7 +92,7 @@ export function RamiRulesModal({
               <li>2 – 10 : {lang === 'fr' ? 'valeur faciale' : 'face value'}</li>
               <li>J, Q, K : 10 pts</li>
               <li>{lang === 'fr' ? 'As : 1 pt (A-2-3), 11 pts (Q-K-A ou resté en main)' : 'Ace: 1 pt (A-2-3), 11 pts (Q-K-A or in hand)'}</li>
-              <li>{lang === 'fr' ? 'Joker 🃏 : 20 pts de pénalité si resté en main' : 'Joker 🃏: 20 pt penalty if left in hand'}</li>
+              <li>{lang === 'fr' ? 'Joker 🃏 : 0 pt en combinaison (20 pts de pénalité si resté en main)' : 'Joker 🃏: 0 pts in a meld (20 pt penalty if left in hand)'}</li>
             </ul>
           </section>
 

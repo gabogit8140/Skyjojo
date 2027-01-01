@@ -43,7 +43,8 @@ function tryEvaluateSet(cards: readonly RamiCard[]): EvaluatedMeld | null {
     kind: 'set',
     orderedCards: [...naturals, ...jokers],
     isPureRun: false,
-    points: effectiveVal * cards.length,
+    // Joker is worth 0 points inside a meld
+    points: effectiveVal * naturals.length,
   };
 }
 
@@ -114,7 +115,8 @@ function tryEvaluateRunWithAceHigh(
   // Never wrap K-A-2 (enforced automatically because ranks stay within 1..14)
   if (slots.length !== cards.length) return null;
 
-  const points = slots.reduce((sum, s) => sum + rankMeldValue(s.eff), 0);
+  // Joker is worth 0 points inside a meld
+  const points = slots.reduce((sum, s) => sum + (s.card.isJoker ? 0 : rankMeldValue(s.eff)), 0);
 
   return {
     kind: 'run',

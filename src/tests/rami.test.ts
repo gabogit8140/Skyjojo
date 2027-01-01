@@ -31,7 +31,7 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     expect(highRun?.isPureRun).toBe(true);
     expect(highRun?.points).toBe(31);
 
-    // STRICT: 4-5-6-Joker is a valid run meld AFTER opening, but NOT a pure tierce franche!
+    // STRICT: 4-5-6-Joker is a valid run meld AFTER opening, NOT a pure tierce franche, and Joker = 0 pts!
     const runWithJoker = evaluateMeld([
       c('1', 4, 'hearts'),
       c('2', 5, 'hearts'),
@@ -40,18 +40,29 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     ]);
     expect(runWithJoker).not.toBeNull();
     expect(runWithJoker?.isPureRun).toBe(false);
+    expect(runWithJoker?.points).toBe(15);
+
+    // Joker is worth 0 points in both sets and runs
+    expect(evaluateMeld([c('ks', 13, 'spades'), c('kh', 13, 'hearts'), c('j1', 0, null, true)])?.points).toBe(20);
+    expect(evaluateMeld([c('h10', 10, 'hearts'), c('hj', 11, 'hearts'), c('j2', 0, null, true)])?.points).toBe(20);
 
     // Wrap K-A-2 is forbidden
     expect(evaluateMeld([c('1', 13, 'spades'), c('2', 1, 'spades'), c('3', 2, 'spades')])).toBeNull();
 
-    // Opening status check
+    // Opening status check: >= 51 pts (22 + 30 = 52, Joker = 0 pts!) but NO strict pure run
     const cannotOpenWithoutPure = computeStagedOpeningStatus(
       [
         {
           id: 'm1',
           ownerId: 'p1',
           kind: 'run',
-          cards: [c('1', 4, 'hearts'), c('2', 5, 'hearts'), c('3', 6, 'hearts'), c('j', 0, null, true)],
+          cards: [
+            c('1', 4, 'hearts'),
+            c('2', 5, 'hearts'),
+            c('3', 6, 'hearts'),
+            c('4', 7, 'hearts'),
+            c('j', 0, null, true),
+          ],
           isPureRun: false,
         },
         {
@@ -64,7 +75,7 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
       ],
       51,
     );
-    expect(cannotOpenWithoutPure.points).toBeGreaterThanOrEqual(51);
+    expect(cannotOpenWithoutPure.points).toBe(52);
     expect(cannotOpenWithoutPure.hasPureRun).toBe(false);
     expect(cannotOpenWithoutPure.canOpen).toBe(false);
   });
@@ -81,23 +92,24 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     alice.hand = [
       c('h10', 10, 'hearts'),
       c('hj', 11, 'hearts'),
-      c('hq', 12, 'hearts'), // 30 pts pure run
+      c('hq', 12, 'hearts'),
+      c('hk', 13, 'hearts'), // 40 pts pure run
       c('ks', 13, 'spades'),
       c('kh', 13, 'hearts'),
-      c('jk', 0, null, true), // 30 pts set with Joker
+      c('jk', 0, null, true), // 20 pts set (Joker = 0 pts!)
       c('c2', 2, 'clubs'),
       c('kc', 13, 'clubs'), // natural K♣ to reclaim Joker after opening
     ];
     game.currentPlayerIndex = 0;
     game.turnStep = 'PLAY';
 
-    // Stage pure run (30 pts -> not enough yet)
-    const r1 = applyRamiIntent(game, 'p1', { type: 'STAGE_MELD', cardIds: ['h10', 'hj', 'hq'] });
+    // Stage pure run (40 pts -> not enough yet)
+    const r1 = applyRamiIntent(game, 'p1', { type: 'STAGE_MELD', cardIds: ['h10', 'hj', 'hq', 'hk'] });
     expect(r1.ok).toBe(true);
     if (!r1.ok) return;
     expect(applyRamiIntent(r1.state, 'p1', { type: 'CONFIRM_OPENING' }).ok).toBe(false);
 
-    // Stage set with Joker (+30 -> 60 pts + pure run ✓)
+    // Stage set with Joker (+20 -> 60 pts + pure run ✓)
     const r2 = applyRamiIntent(r1.state, 'p1', { type: 'STAGE_MELD', cardIds: ['ks', 'kh', 'jk'] });
     expect(r2.ok).toBe(true);
     if (!r2.ok) return;
