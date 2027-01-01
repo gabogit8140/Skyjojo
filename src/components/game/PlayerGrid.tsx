@@ -78,7 +78,7 @@ export function PlayerGrid({
 
   return (
     <div
-      className={`flex flex-col items-center w-full h-full min-h-[216px] sm:min-h-[280px] max-w-[460px] md:max-w-[700px] xl:max-w-[660px] max-h-[540px] md:max-h-[760px] xl:max-h-[640px] iphone-landscape-grid-wrap mx-auto rounded-2xl sm:rounded-3xl transition-all ${
+      className={`flex flex-col items-center w-full h-auto lg:h-full max-w-[460px] md:max-w-[700px] xl:max-w-[660px] lg:max-h-[640px] iphone-landscape-grid-wrap mx-auto rounded-2xl sm:rounded-3xl transition-all ${
         isActiveTurn
           ? 'p-1.5 sm:p-2.5 border-2 border-emerald-400 ring-2 ring-emerald-400/45 bg-emerald-500/8 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
           : 'p-1'
@@ -118,9 +118,9 @@ export function PlayerGrid({
         </div>
       )}
 
-      {/* Fluid 4x3 grid filling available vertical & horizontal screen space without ever collapsing */}
+      {/* Fluid 4x3 grid with guaranteed minimum row height on mobile so cards can never crush or overlap */}
       <div
-        className="flex-1 min-h-0 grid grid-cols-4 grid-rows-3 w-full gap-1.5 sm:gap-3"
+        className="w-full lg:flex-1 lg:min-h-0 grid grid-cols-4 auto-rows-[minmax(66px,1fr)] sm:auto-rows-[minmax(78px,1fr)] lg:grid-rows-3 gap-1.5 sm:gap-3"
         data-testid="player-grid"
       >
         {player.grid.map((card, idx) => {
@@ -130,7 +130,7 @@ export function PlayerGrid({
           return (
             <div
               key={card?.id ?? `empty-${idx}`}
-              className="relative w-full h-full min-h-[60px] sm:min-h-[72px] flex items-center justify-center"
+              className="relative w-full h-full min-h-[66px] sm:min-h-[78px] lg:min-h-0 flex items-center justify-center"
             >
               {vanishingCard ? (
                 <div

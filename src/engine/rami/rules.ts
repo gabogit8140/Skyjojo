@@ -84,6 +84,7 @@ export function startRamiRound(base: RamiGameState): RamiGameState {
   state.melds = [];
   state.stagedMelds = [];
   state.stagedOpening = false;
+  state.lastDrawnCardId = null;
   state.turnStep = 'DRAW';
   state.lastRoundSummary = null;
 
@@ -123,6 +124,7 @@ function rollbackStagedMelds(state: RamiGameState, playerIdx: number): void {
   }
   state.stagedMelds = [];
   state.stagedOpening = false;
+  state.lastDrawnCardId = null;
 }
 
 function finishRound(state: RamiGameState, winnerId: string, isRamiSec: boolean): void {
@@ -143,6 +145,7 @@ function finishRound(state: RamiGameState, winnerId: string, isRamiSec: boolean)
   };
   state.stagedMelds = [];
   state.stagedOpening = false;
+  state.lastDrawnCardId = null;
 
   const reachedTarget = state.players.some((p) => p.totalScore >= state.config.targetScore);
   if (reachedTarget) {
@@ -211,6 +214,7 @@ export function applyRamiIntent(
       const card = state.deck.pop();
       if (!card) return { ok: false, error: 'Deck is empty.' };
       player.hand.push(card);
+      state.lastDrawnCardId = card.id;
       state.turnStep = 'PLAY';
       state.lastEvent = `${player.name} drew from the deck.`;
       return { ok: true, state };
@@ -221,6 +225,7 @@ export function applyRamiIntent(
       const card = state.discardPile.pop();
       if (!card) return { ok: false, error: 'Discard pile is empty.' };
       player.hand.push(card);
+      state.lastDrawnCardId = card.id;
       state.turnStep = 'PLAY';
       state.lastEvent = `${player.name} took the discard card.`;
       return { ok: true, state };
@@ -409,6 +414,7 @@ export function applyRamiIntent(
       }
 
       state.turnStep = 'DRAW';
+      state.lastDrawnCardId = null;
       state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
       state.lastEvent = `${player.name} discarded — ${state.players[state.currentPlayerIndex]?.name}'s turn!`;
       return { ok: true, state };

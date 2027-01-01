@@ -50,7 +50,7 @@ const SIZE_CLASSES = {
   xs: 'w-6 h-8 rounded text-[10px]',
   sm: 'w-14 h-20 sm:w-16 sm:h-24 rounded-xl text-xl',
   pile: 'w-[54px] h-[74px] sm:w-[84px] sm:h-[116px] lg:w-[100px] lg:h-[138px] iphone-landscape-pile rounded-xl sm:rounded-2xl text-xl sm:text-3xl lg:text-4xl',
-  md: 'w-full h-full min-h-[60px] sm:min-h-[72px] min-w-0 rounded-xl sm:rounded-2xl text-xl sm:text-3xl md:text-4xl lg:text-5xl',
+  md: 'w-full h-full min-h-[66px] sm:min-h-[78px] lg:min-h-0 min-w-0 rounded-xl sm:rounded-2xl text-xl sm:text-3xl md:text-4xl lg:text-5xl',
 } as const;
 
 export function CardView({

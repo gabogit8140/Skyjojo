@@ -751,7 +751,7 @@ export function RamiTable({
           data-testid="rami-hand"
         >
           <div
-            className={`flex flex-wrap justify-center pt-3.5 pb-1 overflow-y-auto ${
+            className={`flex flex-wrap justify-center pt-4 pb-1 overflow-y-auto ${
               hasTableActivity
                 ? 'gap-1 sm:gap-1.5 max-h-[210px]'
                 : 'gap-1.5 sm:gap-2 max-h-[280px]'
@@ -763,6 +763,12 @@ export function RamiTable({
                 card={card}
                 size={hasTableActivity ? 'md' : 'lg'}
                 selected={selectedIds.includes(card.id)}
+                newlyDrawn={
+                  isMyTurn &&
+                  state.turnStep === 'PLAY' &&
+                  state.lastDrawnCardId === card.id
+                }
+                newlyDrawnLabel={lang === 'fr' ? 'Piochée' : 'Drawn'}
                 onClick={() => toggleCardSelection(card.id)}
                 testId={`rami-card-${card.id}`}
               />

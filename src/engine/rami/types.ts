@@ -63,6 +63,8 @@ export interface RamiGameState {
   stagedMelds: RamiMeld[];
   /** Card IDs currently staged in stagedMelds during opening turn */
   stagedOpening: boolean;
+  /** ID of the card drawn by the current player during this turn (cleared on discard) */
+  lastDrawnCardId?: string | null;
   lastEvent: string;
   lastRoundSummary: RamiRoundSummary | null;
   winnerId: string | null;

@@ -461,7 +461,7 @@ export function GameTable({
           )}
 
         {/* Full-Height Playable Center: Piles + Fluid 4x3 Grid + Right-Hand Salon Sidebar on iPad Landscape & MacBook (lg:) */}
-        <div className="flex-1 min-h-0 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row iphone-landscape-row items-center lg:items-stretch justify-start lg:justify-center gap-1.5 sm:gap-2.5 lg:gap-5">
+        <div className="shrink-0 lg:shrink lg:flex-1 lg:min-h-0 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row iphone-landscape-row items-center lg:items-stretch justify-start lg:justify-center gap-1.5 sm:gap-2.5 lg:gap-5">
           <div className="iphone-landscape-left flex flex-col items-center justify-center gap-1.5 shrink-0">
             <TableCenterPiles
               deckCount={view.deckCount}
@@ -478,7 +478,7 @@ export function GameTable({
             </div>
           </div>
 
-          <div className="flex-1 min-h-[216px] sm:min-h-[280px] w-full h-full flex items-center justify-center shrink-0 lg:shrink">
+          <div className="shrink-0 lg:shrink lg:flex-1 lg:min-h-0 w-full lg:h-full flex items-center justify-center">
             <PlayerGrid
               player={selfPlayer}
               isActiveTurn={isMyTurn || needsInitialFlips}
@@ -512,7 +512,7 @@ export function GameTable({
         </div>
 
         {/* Bottom Thumb-Zone Dock on Vertical iPhone & Portrait iPad (< lg): Action Button + Helper Tip + Téléscripteur & Vocal Bar */}
-        <div className="flex flex-col items-center gap-1.5 shrink-0 iphone-landscape-hide">
+        <div className="mt-auto lg:mt-0 pt-1 flex flex-col items-center gap-1.5 shrink-0 iphone-landscape-hide">
           <div className="lg:hidden">{actionButtons}</div>
           {helperEnabled && (
             <div

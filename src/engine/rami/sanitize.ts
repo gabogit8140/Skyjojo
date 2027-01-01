@@ -17,8 +17,10 @@ export function sanitizeRamiStateForPlayer(
   state: RamiGameState,
   viewerId: string,
 ): RamiGameState {
+  const activePlayerId = state.players[state.currentPlayerIndex]?.id;
   return {
     ...state,
+    lastDrawnCardId: viewerId === activePlayerId ? state.lastDrawnCardId ?? null : null,
     deck: state.deck.map((_, i) => hiddenPlaceholder(`d-${i}`)),
     players: state.players.map((p) => ({
       ...p,

@@ -127,18 +127,20 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
       { openingThreshold: 51, targetScore: 200 },
     );
 
-    // 1. Host draws a card -> guest cannot see host's hand or deck cards
+    // 1. Host draws a card -> guest cannot see host's hand, deck cards, or lastDrawnCardId
     const d1 = applyRamiIntent(hostState, 'host-1', { type: 'DRAW_DECK' });
     expect(d1.ok).toBe(true);
     if (!d1.ok) return;
     hostState = d1.state;
+    expect(hostState.lastDrawnCardId).toBe(hostState.players[0]!.hand[hostState.players[0]!.hand.length - 1]!.id);
 
     const viewForGuest = sanitizeRamiStateForPlayer(hostState, 'guest-2');
+    expect(viewForGuest.lastDrawnCardId).toBeNull();
     expect(viewForGuest.players[0]!.hand.every((x) => x.id.startsWith('hidden-'))).toBe(true);
     expect(viewForGuest.players[1]!.hand.every((x) => !x.id.startsWith('hidden-'))).toBe(true);
     expect(viewForGuest.deck.every((x) => x.id.startsWith('hidden-'))).toBe(true);
 
-    // 2. Host discards -> turn MUST pass immediately to guest-2 in DRAW step
+    // 2. Host discards -> turn MUST pass immediately to guest-2 in DRAW step and clear lastDrawnCardId
     const discardCard = hostState.players[0]!.hand[0]!;
     const disc1 = applyRamiIntent(hostState, 'host-1', {
       type: 'DISCARD',
@@ -150,6 +152,7 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
 
     expect(hostState.currentPlayerIndex).toBe(1);
     expect(hostState.turnStep).toBe('DRAW');
+    expect(hostState.lastDrawnCardId).toBeNull();
 
     // Host cannot play out of turn anymore
     expect(applyRamiIntent(hostState, 'host-1', { type: 'DRAW_DECK' }).ok).toBe(false);

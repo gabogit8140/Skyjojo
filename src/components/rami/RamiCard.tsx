@@ -5,6 +5,8 @@ interface RamiCardViewProps {
   card: RamiCard;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   selected?: boolean;
+  newlyDrawn?: boolean;
+  newlyDrawnLabel?: string;
   onClick?: () => void;
   disabled?: boolean;
   testId?: string;
@@ -21,6 +23,8 @@ export function RamiCardView({
   card,
   size = 'md',
   selected = false,
+  newlyDrawn = false,
+  newlyDrawnLabel = 'New',
   onClick,
   disabled = false,
   testId,
@@ -33,12 +37,12 @@ export function RamiCardView({
     ? {
         background: 'linear-gradient(135deg, #6d28d9 0%, #a21caf 55%, #d97706 100%)',
         color: '#ffffff',
-        borderColor: selected ? '#34d399' : '#fde68a',
+        borderColor: selected ? '#34d399' : newlyDrawn ? '#f59e0b' : '#fde68a',
       }
     : {
         background: '#ffffff',
         color: red ? '#be123c' : '#0f172a',
-        borderColor: selected ? '#10b981' : '#cbd5e1',
+        borderColor: selected ? '#10b981' : newlyDrawn ? '#f59e0b' : '#cbd5e1',
       };
 
   const Comp = onClick ? 'button' : 'div';
@@ -48,13 +52,28 @@ export function RamiCardView({
       onClick={disabled ? undefined : onClick}
       disabled={onClick ? disabled : undefined}
       data-testid={testId}
+      data-newly-drawn={newlyDrawn ? 'true' : undefined}
       aria-label={card.isJoker ? 'Joker' : `${rank} ${card.suit ?? ''}`}
       aria-pressed={onClick ? selected : undefined}
       style={colorStyle}
       className={`${SIZE_CLASSES[size]} relative shrink-0 border-2 font-black flex flex-col items-center justify-center leading-none shadow-md select-none transition-transform duration-150 ${
         onClick && !disabled ? 'cursor-pointer active:scale-95' : ''
-      } ${selected ? '-translate-y-2.5 ring-2 ring-emerald-400 shadow-lg z-10' : ''}`}
+      } ${
+        selected
+          ? '-translate-y-2.5 ring-2 ring-emerald-400 shadow-lg z-10'
+          : newlyDrawn
+            ? 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+            : ''
+      }`}
     >
+      {newlyDrawn && size !== 'xs' && (
+        <span
+          className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[7px] sm:text-[8px] font-black uppercase tracking-tight leading-none whitespace-nowrap shadow pointer-events-none z-20"
+          data-testid="rami-newly-drawn-badge"
+        >
+          {newlyDrawnLabel}
+        </span>
+      )}
       {size !== 'xs' && !card.isJoker && (
         <span className="absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-extrabold leading-none">
           {rank}
