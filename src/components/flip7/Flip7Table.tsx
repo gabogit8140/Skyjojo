@@ -112,7 +112,7 @@ export function Flip7Table({
   vsBots,
   botCount,
   roomCode,
-  isHost = true,
+  isHost: _isHost = true,
   savedGames = [],
   onSwitchGame,
   onResetGame,
@@ -283,7 +283,7 @@ export function Flip7Table({
           <RoomGameSwitcher
             activeGame="flip7"
             savedGames={savedGames}
-            canSwitch={isHost}
+            canSwitch
             onSelect={onSwitchGame}
           />
         )}

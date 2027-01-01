@@ -458,7 +458,7 @@ export function RamiTable({
             <RoomGameSwitcher
               activeGame="rami"
               savedGames={savedGames}
-              canSwitch={isHost}
+              canSwitch
               onSelect={onSwitchGame}
             />
           </div>

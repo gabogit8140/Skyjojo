@@ -96,6 +96,13 @@ export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('ROOM_NAME_SEND'),
     roomName: RoomNameSchema,
   }),
+  z.object({
+    type: z.literal('START_GAME_REQUEST'),
+  }),
+  z.object({
+    type: z.literal('GAME_SWITCH_REQUEST'),
+    gameType: RoomGameTypeSchema,
+  }),
 ]);
 
 export type ClientToHostMessage = z.infer<typeof ClientToHostMessageSchema>;

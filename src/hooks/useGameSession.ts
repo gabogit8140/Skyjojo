@@ -57,7 +57,6 @@ import {
   clearRoomGameSnapshot,
   listSavedGameTypesForRoom,
   loadRoomGameSnapshot,
-  loadRoomGames,
   saveRoomGameSnapshot,
   setRoomActiveGame,
   type RoomGameType,
@@ -445,7 +444,8 @@ export function useGameSession() {
       setRoomCode(code);
       setPassphrase(pass);
       setRoomName(label);
-      setActiveGame(loadRoomGames(code)?.activeGame ?? 'skyjo');
+      setActiveGame('skyjo');
+      setRoomActiveGame(code, 'skyjo');
       setRoomSavedGames(listSavedGameTypesForRoom(code));
       setMode('online-host');
       setStatus('connecting');
@@ -706,6 +706,84 @@ export function useGameSession() {
                 roomName: clean,
               });
             }
+            return;
+          }
+
+          if (msg.type === 'START_GAME_REQUEST') {
+            const playerId = admission.getAuthorizedPlayerId(peerId);
+            if (!playerId || !canonicalRef.current) return;
+            const connectedHumans = canonicalRef.current.players.filter(
+              (p) => !p.isBot && p.connected,
+            );
+            if (connectedHumans.length < 2) {
+              p2pRef.current?.sendToPeer(peerId, {
+                type: 'ERROR_NOTICE',
+                message: "En attente d'au moins un autre joueur…",
+              });
+              return;
+            }
+            const res = startRound(canonicalRef.current);
+            if (!res.ok) {
+              p2pRef.current?.sendToPeer(peerId, {
+                type: 'ERROR_NOTICE',
+                message: res.error,
+              });
+              return;
+            }
+            broadcastHostState(res.state);
+            return;
+          }
+
+          if (msg.type === 'GAME_SWITCH_REQUEST') {
+            const playerId = admission.getAuthorizedPlayerId(peerId);
+            if (!playerId || !canonicalRef.current) return;
+            const connectedHumans = canonicalRef.current.players.filter(
+              (p) => !p.isBot && p.connected,
+            );
+            if (msg.gameType !== 'skyjo' && connectedHumans.length < 2) {
+              p2pRef.current?.sendToPeer(peerId, {
+                type: 'ERROR_NOTICE',
+                message: "En attente d'au moins un autre joueur…",
+              });
+              return;
+            }
+            const code = roomCredsRef.current.code;
+            if (code && canonicalRef.current.phase !== 'LOBBY' && canonicalRef.current.phase !== 'GAME_END') {
+              setRoomSavedGames(
+                saveRoomGameSnapshot(code, 'skyjo', canonicalRef.current, canonicalRef.current.roundNumber),
+              );
+            }
+            if (msg.gameType === 'skyjo' && code) {
+              const savedSkyjo = loadRoomGameSnapshot<GameState>(code, 'skyjo');
+              if (savedSkyjo) {
+                broadcastHostState(savedSkyjo);
+              }
+            }
+            setActiveGame(msg.gameType);
+            if (code) {
+              setRoomActiveGame(code, msg.gameType);
+              setRoomSavedGames(listSavedGameTypesForRoom(code));
+            }
+            for (const peer of admission.listApproved()) {
+              p2pRef.current?.sendToPeer(peer.peerId, {
+                type: 'GAME_SWITCH_BROADCAST',
+                gameType: msg.gameType,
+              });
+            }
+            if (msg.gameType === 'rami') {
+              const roomPlayers = canonicalRef.current.players.filter((p) => !p.isBot);
+              let nextRami = code
+                ? loadRoomGameSnapshot<RamiGameState>(code, 'rami')
+                : null;
+              if (!nextRami || nextRami.players.length !== roomPlayers.length) {
+                nextRami = createRamiGame(
+                  roomPlayers.map((p) => ({ id: p.id, name: p.name, isBot: false })),
+                  DEFAULT_RAMI_CONFIG,
+                );
+              }
+              broadcastRamiState(nextRami);
+            }
+            return;
           }
         },
       });
@@ -1161,8 +1239,8 @@ export function useGameSession() {
     (state: GameState | null): boolean => {
       if (!state) return false;
       const connectedHumans = state.players.filter((p) => !p.isBot && p.connected);
-      const missing = getMissingRoomMembers(state);
-      if (connectedHumans.length < 2 || missing.length > 0) {
+      if (connectedHumans.length < 2) {
+        const missing = getMissingRoomMembers(state);
         showToast(
           missing.length > 0
             ? `En attente d'au moins un autre joueur (${missing.join(', ')})…`
@@ -1181,6 +1259,10 @@ export function useGameSession() {
   }, [mode]);
 
   const startOnlineGame = useCallback(() => {
+    if (mode === 'online-guest') {
+      p2pRef.current?.sendToHost({ type: 'START_GAME_REQUEST' });
+      return;
+    }
     if (!canonicalRef.current) return;
     if (mode === 'online-host' && !canLaunchRoomGame(canonicalRef.current)) return;
     const res = startRound(canonicalRef.current);
@@ -1624,6 +1706,10 @@ export function useGameSession() {
 
   const switchRoomGame = useCallback(
     (nextGame: RoomGameType) => {
+      if (mode === 'online-guest') {
+        p2pRef.current?.sendToHost({ type: 'GAME_SWITCH_REQUEST', gameType: nextGame });
+        return;
+      }
       if (mode === 'online-host' && nextGame !== 'skyjo' && !canLaunchRoomGame(canonicalRef.current)) {
         return;
       }

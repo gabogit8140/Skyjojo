@@ -197,7 +197,7 @@ export function LobbyScreen({
           <RoomGameSwitcher
             activeGame={activeGame}
             savedGames={savedGames}
-            canSwitch={isHost}
+            canSwitch
             onSelect={onSwitchGame}
           />
         </div>
@@ -504,35 +504,27 @@ export function LobbyScreen({
           onOpenFullChat={() => setChatOpen(true)}
         />
         <div className="max-w-md mx-auto">
-          {isHost ? (
-            <button
-              type="button"
-              onClick={onStartGame}
-              data-testid="btn-start-online-game"
-              className={`w-full min-h-[48px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors ${
-                view.players.filter((p) => !p.isBot && p.connected).length < 2 ||
-                missingPlayerNames.length > 0
-                  ? 'bg-slate-800 text-amber-300 border border-amber-400/50'
-                  : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950'
-              }`}
-            >
-              <Play className="w-4 h-4 fill-current" />
-              {view.players.filter((p) => !p.isBot && p.connected).length < 2 ||
-              missingPlayerNames.length > 0
-                ? lang === 'fr'
-                  ? missingPlayerNames.length > 0
-                    ? `En attente d'un autre joueur (${missingPlayerNames.join(', ')})`
-                    : "En attente d'au moins un autre joueur…"
-                  : missingPlayerNames.length > 0
-                    ? `Waiting for another player (${missingPlayerNames.join(', ')})`
-                    : 'Waiting for at least one other player…'
-                : `${t.lobby.dealRound1} (${view.players.length})`}
-            </button>
-          ) : (
-            <div className="text-center text-xs font-semibold text-slate-300 py-2">
-              {t.lobby.waitingHostStart}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={onStartGame}
+            data-testid="btn-start-online-game"
+            className={`w-full min-h-[48px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors ${
+              view.players.filter((p) => !p.isBot && p.connected).length < 2
+                ? 'bg-slate-800 text-amber-300 border border-amber-400/50'
+                : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950'
+            }`}
+          >
+            <Play className="w-4 h-4 fill-current" />
+            {view.players.filter((p) => !p.isBot && p.connected).length < 2
+              ? lang === 'fr'
+                ? missingPlayerNames.length > 0
+                  ? `En attente d'un autre joueur (${missingPlayerNames.join(', ')})`
+                  : "En attente d'au moins un autre joueur…"
+                : missingPlayerNames.length > 0
+                  ? `Waiting for another player (${missingPlayerNames.join(', ')})`
+                  : 'Waiting for at least one other player…'
+              : `${t.lobby.dealRound1} (${view.players.filter((p) => !p.isBot && p.connected).length})`}
+          </button>
         </div>
       </footer>
 
