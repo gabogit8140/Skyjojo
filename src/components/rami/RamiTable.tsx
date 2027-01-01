@@ -221,23 +221,19 @@ export function RamiTable({
   );
 
   const handleHelperClick = () => {
-    if (state.turnStep === 'DRAW') {
-      showNotice(
-        lang === 'fr'
-          ? 'Piochez d’abord une carte (paquet ou défausse).'
-          : 'Draw a card first (deck or discard pile).',
-      );
-      return;
-    }
     if (suggestions.length > 0) {
       const idx = hintCursor % suggestions.length;
       const pick = suggestions[idx]!;
       setSelectedIds(pick.cardIds);
       setHintCursor(idx + 1);
       showNotice(
-        lang === 'fr'
-          ? `💡 ${pick.isPureRun ? 'Tierce Franche ✓' : pick.label} (${pick.points} pts) sélectionnée ! Touchez Poser.`
-          : `💡 ${pick.isPureRun ? 'Pure Run ✓' : pick.label} (${pick.points} pts) selected! Tap Meld.`,
+        isMyTurn
+          ? lang === 'fr'
+            ? `💡 ${pick.isPureRun ? 'Tierce Franche ✓' : pick.label} (${pick.points} pts) sélectionnée ! Touchez Poser.`
+            : `💡 ${pick.isPureRun ? 'Pure Run ✓' : pick.label} (${pick.points} pts) selected! Tap Meld.`
+          : lang === 'fr'
+            ? `💡 ${pick.isPureRun ? 'Tierce Franche ✓' : pick.label} (${pick.points} pts) prête pour votre tour !`
+            : `💡 ${pick.isPureRun ? 'Pure Run ✓' : pick.label} (${pick.points} pts) ready for your turn!`,
       );
       return;
     }
@@ -634,9 +630,8 @@ export function RamiTable({
             <button
               type="button"
               onClick={handleHelperClick}
-              disabled={!isMyTurn}
               data-testid="btn-rami-helper"
-              className="min-h-[38px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 border border-amber-400/60 text-amber-300 text-[11px] font-black flex items-center gap-1"
+              className="min-h-[38px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 text-[11px] font-black flex items-center gap-1"
             >
               <Lightbulb className="w-3.5 h-3.5" />
               <span>{lang === 'fr' ? 'Aide' : 'Hint'}</span>
@@ -670,6 +665,36 @@ export function RamiTable({
                   {lang === 'fr' ? 'Ouvrir' : 'Open'} ({stagedStatus.points}/{state.config.openingThreshold})
                 </button>
               </>
+            )}
+
+            {selectedCards.length >= 3 && (!isMyTurn || state.turnStep === 'DRAW') && (
+              <span
+                data-testid="rami-preselect-badge"
+                className={`min-h-[38px] px-3 rounded-xl border text-[11px] font-black flex items-center gap-1 ${
+                  selectedEval?.isPureRun
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                    : selectedEval
+                      ? 'bg-indigo-500/20 border-indigo-400 text-indigo-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                {selectedEval
+                  ? `${lang === 'fr' ? 'Prêt' : 'Ready'} (${selectedEval.points}p${selectedEval.isPureRun ? ' · Franche ✓' : ''})`
+                  : lang === 'fr'
+                    ? 'Invalide'
+                    : 'Invalid'}
+              </span>
+            )}
+
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                data-testid="btn-rami-clear-selection"
+                className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold flex items-center gap-1"
+              >
+                × {selectedIds.length}
+              </button>
             )}
 
             {isMyTurn && state.turnStep === 'PLAY' && selectedCards.length >= 3 && (
@@ -712,7 +737,7 @@ export function RamiTable({
           </div>
         </div>
 
-        {/* Player Hand — highlights valid meld selection with emerald/indigo ring! */}
+        {/* Player Hand — always interactive (pre-select melds during opponents' turns!) */}
         <div
           className={`rounded-2xl bg-slate-900/95 border-2 px-1.5 sm:px-2 shrink-0 shadow-xl transition-all ${
             selectedEval?.isPureRun
@@ -721,7 +746,7 @@ export function RamiTable({
                 ? 'border-indigo-400 ring-2 ring-indigo-400/45 shadow-[0_0_20px_rgba(99,102,241,0.3)]'
                 : isMyTurn
                   ? 'border-emerald-400/60'
-                  : 'border-slate-700/80 opacity-90'
+                  : 'border-slate-700/80'
           } ${hasTableActivity ? 'py-1.5' : 'py-2.5'}`}
           data-testid="rami-hand"
         >
@@ -739,7 +764,6 @@ export function RamiTable({
                 size={hasTableActivity ? 'md' : 'lg'}
                 selected={selectedIds.includes(card.id)}
                 onClick={() => toggleCardSelection(card.id)}
-                disabled={!isMyTurn}
                 testId={`rami-card-${card.id}`}
               />
             ))}
