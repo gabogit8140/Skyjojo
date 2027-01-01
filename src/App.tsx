@@ -206,6 +206,40 @@ function SkyjojoShell() {
 
     if (!state.view) return null;
 
+    // Room-scoped game switching: host can switch between Skyjojo, Flip 7, and Rami
+    // while keeping each game's in-progress match saved per room!
+    if (state.roomCode && state.activeGame === 'flip7') {
+      const names = state.view.players.map((p) => p.name);
+      return (
+        <Flip7Table
+          playerNames={names.length >= 2 ? names : [names[0] || 'Player 1']}
+          vsBots={names.length < 2}
+          botCount={3}
+          roomCode={state.roomCode}
+          isHost={state.isHost}
+          savedGames={state.roomSavedGames}
+          onSwitchGame={actions.switchRoomGame}
+          onExit={() => actions.switchRoomGame('skyjo')}
+        />
+      );
+    }
+
+    if (state.roomCode && state.activeGame === 'rami') {
+      const names = state.view.players.map((p) => p.name);
+      return (
+        <RamiTable
+          playerNames={names.length >= 2 ? names : [names[0] || 'Player 1']}
+          vsBots={names.length < 2}
+          botCount={2}
+          roomCode={state.roomCode}
+          isHost={state.isHost}
+          savedGames={state.roomSavedGames}
+          onSwitchGame={actions.switchRoomGame}
+          onExit={() => actions.switchRoomGame('skyjo')}
+        />
+      );
+    }
+
     if (state.view.phase === 'LOBBY') {
       return (
         <LobbyScreen
@@ -215,6 +249,9 @@ function SkyjojoShell() {
           inviteUrl={state.inviteUrl}
           isHost={state.isHost}
           roomLocked={state.roomLocked}
+          activeGame={state.activeGame}
+          savedGames={state.roomSavedGames}
+          onSwitchGame={actions.switchRoomGame}
           pendingPeers={state.pendingPeers}
           view={state.view}
           chatMessages={state.chatMessages}

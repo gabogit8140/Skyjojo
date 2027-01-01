@@ -318,5 +318,10 @@ describe('Skyjojo Automated Security Checks', () => {
     ctrl.handleJoinRequest('peer-x', 'Frank', 'client-frank-1234', 1);
     expect(ctrl.approvePeer('peer-x', 2)).toBeNull();
     expect(ctrl.approvePeer('peer-x', 1)).not.toBeNull();
+
+    // 7. GAME_SWITCH_BROADCAST passes strict HostToClientMessage validation
+    expect(parseHostMessage({ type: 'GAME_SWITCH_BROADCAST', gameType: 'rami' })).not.toBeNull();
+    expect(parseHostMessage({ type: 'GAME_SWITCH_BROADCAST', gameType: 'flip7' })).not.toBeNull();
+    expect(parseHostMessage({ type: 'GAME_SWITCH_BROADCAST', gameType: 'invalid' })).toBeNull();
   });
 });

@@ -29,8 +29,15 @@ import {
 } from '../../engine/rami/rules';
 import type { RamiConfig, RamiGameState, RamiIntent } from '../../engine/rami/types';
 import { useI18n } from '../../i18n/LanguageContext';
+import {
+  clearRoomGameSnapshot,
+  loadRoomGameSnapshot,
+  saveRoomGameSnapshot,
+  type RoomGameType,
+} from '../../storage/savedRoomGames';
 import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
+import { RoomGameSwitcher } from '../common/RoomGameSwitcher';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { RamiCardView } from './RamiCard';
 import { RamiRulesModal } from './RamiRulesModal';
@@ -40,6 +47,10 @@ interface RamiTableProps {
   vsBots: boolean;
   botCount: number;
   config?: RamiConfig;
+  roomCode?: string;
+  isHost?: boolean;
+  savedGames?: RoomGameType[];
+  onSwitchGame?: (gameType: RoomGameType) => void;
   onExit: () => void;
 }
 
@@ -71,10 +82,20 @@ export function RamiTable({
   vsBots,
   botCount,
   config = DEFAULT_RAMI_CONFIG,
+  roomCode,
+  isHost = true,
+  savedGames = [],
+  onSwitchGame,
   onExit,
 }: RamiTableProps) {
   const { lang } = useI18n();
   const [state, setState] = useState<RamiGameState>(() => {
+    if (roomCode) {
+      const saved = loadRoomGameSnapshot<RamiGameState>(roomCode, 'rami');
+      if (saved && Array.isArray(saved.players) && saved.players.length > 0) {
+        return saved;
+      }
+    }
     const botNames = ['Nova Bot', 'Atlas Bot', 'Luna Bot', 'Orion Bot'];
     if (vsBots) {
       const human = playerNames[0]?.trim() || (lang === 'fr' ? 'Joueur 1' : 'Player 1');
@@ -105,6 +126,16 @@ export function RamiTable({
   const [hintCursor, setHintCursor] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [errorToast, setErrorToast] = useState<string | null>(null);
+
+  // Auto-save Rami match state per room whenever it progresses
+  useEffect(() => {
+    if (!roomCode) return;
+    if (state.phase === 'GAME_END') {
+      clearRoomGameSnapshot(roomCode, 'rami');
+      return;
+    }
+    saveRoomGameSnapshot(roomCode, 'rami', state, state.roundNumber);
+  }, [roomCode, state]);
 
   const showNotice = (msg: string) => {
     setErrorToast(msg);
@@ -284,6 +315,16 @@ export function RamiTable({
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 flex flex-col px-2.5 sm:px-4 py-1.5 gap-1.5 max-w-4xl w-full mx-auto overflow-hidden">
+        {roomCode && onSwitchGame && (
+          <div className="shrink-0">
+            <RoomGameSwitcher
+              activeGame="rami"
+              savedGames={savedGames}
+              canSwitch={isHost}
+              onSelect={onSwitchGame}
+            />
+          </div>
+        )}
         {/* Opponents Compact Strip */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
           {opponents.map((opp) => {

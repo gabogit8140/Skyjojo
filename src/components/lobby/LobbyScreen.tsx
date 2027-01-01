@@ -27,9 +27,11 @@ import { useI18n } from '../../i18n/LanguageContext';
 import type { PendingPeer } from '../../network/admission';
 import { generateInviteQrDataUrl } from '../../network/invite';
 import type { ChatMessage, ReactionId } from '../../network/protocol';
+import type { RoomGameType } from '../../storage/savedRoomGames';
 import { BrandMark } from '../common/BrandMark';
 import { InlineRoomNameEditor } from '../common/InlineRoomNameEditor';
 import { LanguageToggle } from '../common/LanguageToggle';
+import { RoomGameSwitcher } from '../common/RoomGameSwitcher';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ChatDrawer } from '../game/ChatDrawer';
 import { TelescripteurBar } from '../game/TelescripteurBar';
@@ -42,6 +44,9 @@ interface LobbyScreenProps {
   inviteUrl: string;
   isHost: boolean;
   roomLocked: boolean;
+  activeGame: RoomGameType;
+  savedGames: RoomGameType[];
+  onSwitchGame: (gameType: RoomGameType) => void;
   pendingPeers: PendingPeer[];
   view: PlayerViewState;
   chatMessages: ChatMessage[];
@@ -71,6 +76,9 @@ export function LobbyScreen({
   inviteUrl,
   isHost,
   roomLocked,
+  activeGame,
+  savedGames,
+  onSwitchGame,
   pendingPeers,
   view,
   chatMessages,
@@ -185,7 +193,15 @@ export function LobbyScreen({
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 space-y-3">
+        <div className="max-w-3xl mx-auto">
+          <RoomGameSwitcher
+            activeGame={activeGame}
+            savedGames={savedGames}
+            canSwitch={isHost}
+            onSelect={onSwitchGame}
+          />
+        </div>
         <div className="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <div className="space-y-3">
             <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">

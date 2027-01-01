@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DisplayNameSchema, PlayerIntentSchema, RoomNameSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
+import { RoomGameTypeSchema, type RoomGameType } from '../storage/savedRoomGames';
 
 export const MAX_WIRE_PAYLOAD_BYTES = 160_000;
 
@@ -81,6 +82,7 @@ export type HostToClientMessage =
   | { type: 'CHAT_BROADCAST'; message: ChatMessage }
   | { type: 'REACTION_BROADCAST'; reaction: ReactionBroadcast }
   | { type: 'ROOM_NAME_BROADCAST'; roomName: string }
+  | { type: 'GAME_SWITCH_BROADCAST'; gameType: RoomGameType }
   | { type: 'ERROR_NOTICE'; message: string };
 
 const ChatMessageSchema = z.object({
@@ -136,6 +138,10 @@ export const HostToClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ROOM_NAME_BROADCAST'),
     roomName: RoomNameSchema,
+  }),
+  z.object({
+    type: z.literal('GAME_SWITCH_BROADCAST'),
+    gameType: RoomGameTypeSchema,
   }),
   z.object({
     type: z.literal('ERROR_NOTICE'),

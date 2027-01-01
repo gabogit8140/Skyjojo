@@ -22,8 +22,15 @@ import {
 } from '../../engine/flip7/rules';
 import type { Flip7GameState, Flip7Intent, Flip7PlayerState } from '../../engine/flip7/types';
 import { useI18n } from '../../i18n/LanguageContext';
+import {
+  clearRoomGameSnapshot,
+  loadRoomGameSnapshot,
+  saveRoomGameSnapshot,
+  type RoomGameType,
+} from '../../storage/savedRoomGames';
 import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
+import { RoomGameSwitcher } from '../common/RoomGameSwitcher';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { Flip7ModifierBadge, Flip7NumberCard } from './Flip7CardBadge';
 import { Flip7RulesModal } from './Flip7RulesModal';
@@ -32,6 +39,10 @@ interface Flip7TableProps {
   playerNames: string[];
   vsBots: boolean;
   botCount: number;
+  roomCode?: string;
+  isHost?: boolean;
+  savedGames?: RoomGameType[];
+  onSwitchGame?: (gameType: RoomGameType) => void;
   onExit: () => void;
 }
 
@@ -95,9 +106,24 @@ function localizeFlip7Event(event: string, lang: 'en' | 'fr'): string {
     .replace(/(.+) cast ORACLE and peeks at the next (\d+) card\(s\)!/, '$1 lance ORACLE et voit les $2 prochaines cartes !');
 }
 
-export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7TableProps) {
+export function Flip7Table({
+  playerNames,
+  vsBots,
+  botCount,
+  roomCode,
+  isHost = true,
+  savedGames = [],
+  onSwitchGame,
+  onExit,
+}: Flip7TableProps) {
   const { lang } = useI18n();
   const [state, setState] = useState<Flip7GameState>(() => {
+    if (roomCode) {
+      const saved = loadRoomGameSnapshot<Flip7GameState>(roomCode, 'flip7');
+      if (saved && Array.isArray(saved.players) && saved.players.length > 0) {
+        return saved;
+      }
+    }
     const botNames = ['Nova Bot', 'Atlas Bot', 'Luna Bot', 'Orion Bot', 'Echo Bot'];
     if (vsBots) {
       const human = playerNames[0]?.trim() || (lang === 'fr' ? 'Joueur 1' : 'Player 1');
@@ -122,6 +148,16 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
   });
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+
+  // Auto-save Flip 7 match state per room whenever it progresses
+  useEffect(() => {
+    if (!roomCode) return;
+    if (state.phase === 'GAME_END') {
+      clearRoomGameSnapshot(roomCode, 'flip7');
+      return;
+    }
+    saveRoomGameSnapshot(roomCode, 'flip7', state, state.roundNumber);
+  }, [roomCode, state]);
 
   const dispatch = (actorId: string, intent: Flip7Intent) => {
     setState((prev) => {
@@ -213,7 +249,15 @@ export function Flip7Table({ playerNames, vsBots, botCount, onExit }: Flip7Table
       </header>
 
       {/* Main Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 flex flex-col gap-3 max-w-4xl w-full mx-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-2.5 flex flex-col gap-2.5 max-w-4xl w-full mx-auto">
+        {roomCode && onSwitchGame && (
+          <RoomGameSwitcher
+            activeGame="flip7"
+            savedGames={savedGames}
+            canSwitch={isHost}
+            onSelect={onSwitchGame}
+          />
+        )}
         {/* Live Event Banner */}
         <div
           data-testid="flip7-event-banner"

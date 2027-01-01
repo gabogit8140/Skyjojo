@@ -47,6 +47,15 @@ import {
   type SavedMatch,
 } from '../storage/savedGame';
 import {
+  clearRoomGameSnapshot,
+  listSavedGameTypesForRoom,
+  loadRoomGameSnapshot,
+  loadRoomGames,
+  saveRoomGameSnapshot,
+  setRoomActiveGame,
+  type RoomGameType,
+} from '../storage/savedRoomGames';
+import {
   loadSavedRooms,
   removeSavedRoom,
   renameSavedRoom as persistRenameSavedRoom,
@@ -86,6 +95,8 @@ export interface GameSessionState {
   voiceEnabled: boolean;
   savedMatch: SavedMatch | null;
   savedRooms: SavedRoom[];
+  activeGame: RoomGameType;
+  roomSavedGames: RoomGameType[];
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
 }
 
@@ -142,6 +153,8 @@ export function useGameSession() {
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
   const [savedMatch, setSavedMatch] = useState<SavedMatch | null>(() => loadSavedMatch());
   const [savedRooms, setSavedRooms] = useState<SavedRoom[]>(() => loadSavedRooms());
+  const [activeGame, setActiveGame] = useState<RoomGameType>('skyjo');
+  const [roomSavedGames, setRoomSavedGames] = useState<RoomGameType[]>([]);
   const [incomingPing, setIncomingPing] = useState<{
     ping: RoomWakePing;
     room: SavedRoom;
@@ -194,9 +207,13 @@ export function useGameSession() {
 
   const persistIfActive = useCallback(
     (nextState: GameState, activeMode: 'online-host' | 'local') => {
+      const code = roomCredsRef.current.code;
       if (nextState.phase === 'GAME_END') {
         clearSavedMatch();
         setSavedMatch(null);
+        if (code) {
+          setRoomSavedGames(clearRoomGameSnapshot(code, 'skyjo'));
+        }
         return;
       }
       if (
@@ -206,13 +223,18 @@ export function useGameSession() {
       ) {
         saveMatchSnapshot({
           mode: activeMode,
-          roomCode: activeMode === 'online-host' ? roomCredsRef.current.code : '',
+          roomCode: activeMode === 'online-host' ? code : '',
           passphrase: activeMode === 'online-host' ? roomCredsRef.current.pass : '',
           hostName: selfNameRef.current,
           selfPlayerId: selfIdRef.current,
           gameState: nextState,
         });
         setSavedMatch(loadSavedMatch());
+        if (activeMode === 'online-host' && code) {
+          setRoomSavedGames(
+            saveRoomGameSnapshot(code, 'skyjo', nextState, nextState.roundNumber),
+          );
+        }
       }
     },
     [],
@@ -313,6 +335,8 @@ export function useGameSession() {
     setShowPassCurtain(false);
     setChatMessages([]);
     setActiveReaction(null);
+    setActiveGame('skyjo');
+    setRoomSavedGames([]);
   }, [stopLocalAudio]);
 
   useEffect(() => {
@@ -379,6 +403,8 @@ export function useGameSession() {
       setRoomCode(code);
       setPassphrase(pass);
       setRoomName(label);
+      setActiveGame(loadRoomGames(code)?.activeGame ?? 'skyjo');
+      setRoomSavedGames(listSavedGameTypesForRoom(code));
       setMode('online-host');
       setStatus('connecting');
 
@@ -730,6 +756,10 @@ export function useGameSession() {
               roomCredsRef.current.name = msg.roomName;
               setRoomName(msg.roomName);
               setSavedRooms(persistRenameSavedRoom(normalizedCode, msg.roomName));
+              break;
+            case 'GAME_SWITCH_BROADCAST':
+              setActiveGame(msg.gameType);
+              setRoomActiveGame(normalizedCode, msg.gameType);
               break;
             case 'ERROR_NOTICE':
               showToast(msg.message);
@@ -1432,6 +1462,44 @@ export function useGameSession() {
     setIncomingPing(null);
   }, []);
 
+  const switchRoomGame = useCallback(
+    (nextGame: RoomGameType) => {
+      const code = roomCredsRef.current.code;
+      if (code && canonicalRef.current && canonicalRef.current.phase !== 'LOBBY' && canonicalRef.current.phase !== 'GAME_END') {
+        setRoomSavedGames(
+          saveRoomGameSnapshot(code, 'skyjo', canonicalRef.current, canonicalRef.current.roundNumber),
+        );
+      }
+      if (nextGame === 'skyjo' && code && mode === 'online-host') {
+        const savedSkyjo = loadRoomGameSnapshot<GameState>(code, 'skyjo');
+        if (savedSkyjo) {
+          broadcastHostState(savedSkyjo);
+        }
+      }
+      setActiveGame(nextGame);
+      if (code) {
+        setRoomActiveGame(code, nextGame);
+        setRoomSavedGames(listSavedGameTypesForRoom(code));
+      }
+      if (mode === 'online-host') {
+        for (const peer of admissionRef.current.listApproved()) {
+          p2pRef.current?.sendToPeer(peer.peerId, {
+            type: 'GAME_SWITCH_BROADCAST',
+            gameType: nextGame,
+          });
+        }
+      }
+    },
+    [broadcastHostState, mode],
+  );
+
+  const refreshRoomSavedGames = useCallback(() => {
+    const code = roomCredsRef.current.code;
+    if (code) {
+      setRoomSavedGames(listSavedGameTypesForRoom(code));
+    }
+  }, []);
+
   // Listen for live encrypted Play-Again pings from Saved Rooms while on Home screen
   useEffect(() => {
     if (mode !== 'idle' || savedRooms.length === 0) return;
@@ -1515,6 +1583,8 @@ export function useGameSession() {
       voiceEnabled,
       savedMatch,
       savedRooms,
+      activeGame,
+      roomSavedGames,
       incomingPing,
     } satisfies GameSessionState,
     initialInvite,
@@ -1532,6 +1602,8 @@ export function useGameSession() {
       deleteSavedRoom,
       notifyRoomFriends,
       dismissIncomingPing,
+      switchRoomGame,
+      refreshRoomSavedGames,
       approvePendingPeer,
       rejectPendingPeer,
       kickPlayer,
