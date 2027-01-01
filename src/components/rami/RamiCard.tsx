@@ -3,7 +3,7 @@ import type { RamiCard } from '../../engine/rami/types';
 
 interface RamiCardViewProps {
   card: RamiCard;
-  size?: 'xs' | 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   selected?: boolean;
   onClick?: () => void;
   disabled?: boolean;
@@ -14,6 +14,7 @@ const SIZE_CLASSES = {
   xs: 'w-7 h-10 text-[10px] rounded-md',
   sm: 'w-11 h-15 sm:w-12 sm:h-17 text-xs sm:text-sm rounded-lg',
   md: 'w-[45px] h-[64px] sm:w-14 sm:h-20 text-xs sm:text-base rounded-lg sm:rounded-xl',
+  lg: 'w-[50px] h-[72px] sm:w-16 sm:h-22 text-sm sm:text-lg rounded-xl',
 } as const;
 
 export function RamiCardView({

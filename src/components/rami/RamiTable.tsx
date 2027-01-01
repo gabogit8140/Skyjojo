@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Layers,
+  Lightbulb,
   LogOut,
   Play,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { computeRamiBotIntent } from '../../engine/rami/bot';
+import { findRamiSuggestions, findSuggestedDiscard } from '../../engine/rami/helper';
 import {
   computeStagedOpeningStatus,
   evaluateMeld,
@@ -100,6 +102,7 @@ export function RamiTable({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<'run' | 'set'>('run');
+  const [hintCursor, setHintCursor] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
@@ -160,7 +163,45 @@ export function RamiTable({
     [state.config.openingThreshold, state.stagedMelds],
   );
 
+  const suggestions = useMemo(
+    () => findRamiSuggestions(state, focusPlayer.hand, focusPlayer.opened),
+    [focusPlayer.hand, focusPlayer.opened, state],
+  );
+
+  const handleHelperClick = () => {
+    if (state.turnStep === 'DRAW') {
+      showNotice(
+        lang === 'fr'
+          ? 'Piochez d’abord une carte (paquet ou défausse).'
+          : 'Draw a card first (deck or discard pile).',
+      );
+      return;
+    }
+    if (suggestions.length > 0) {
+      const idx = hintCursor % suggestions.length;
+      const pick = suggestions[idx]!;
+      setSelectedIds(pick.cardIds);
+      setHintCursor(idx + 1);
+      showNotice(
+        lang === 'fr'
+          ? `💡 ${pick.isPureRun ? 'Tierce Franche ✓' : pick.label} (${pick.points} pts) sélectionnée ! Touchez Poser.`
+          : `💡 ${pick.isPureRun ? 'Pure Run ✓' : pick.label} (${pick.points} pts) selected! Tap Meld.`,
+      );
+      return;
+    }
+    const discardPick = findSuggestedDiscard(focusPlayer.hand);
+    if (discardPick) {
+      setSelectedIds([discardPick.id]);
+      showNotice(
+        lang === 'fr'
+          ? 'Aucune combinaison prête — carte la plus pénalisante présélectionnée à défausser.'
+          : 'No meld ready — highest-penalty card preselected to discard.',
+      );
+    }
+  };
+
   const discardTop = state.discardPile[state.discardPile.length - 1] ?? null;
+  const hasTableActivity = state.melds.length > 0 || state.stagedMelds.length > 0;
 
   const toggleCardSelection = (cardId: string) => {
     setSelectedIds((prev) =>
@@ -266,21 +307,29 @@ export function RamiTable({
           })}
         </div>
 
-        {/* Center Piles + Strict Tierce Franche Status */}
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/85 border border-slate-800 shrink-0">
-          <div className="flex items-center gap-2">
+        {/* Center Piles + Strict Tierce Franche Status — expands cleanly when the table has no melds yet */}
+        <div
+          className={`flex items-center justify-between gap-2 rounded-2xl bg-slate-900/85 border border-slate-800 shrink-0 transition-all ${
+            hasTableActivity ? 'px-3 py-1.5' : 'px-4 py-3.5 my-auto sm:my-0'
+          }`}
+        >
+          <div className={`flex items-center ${hasTableActivity ? 'gap-2' : 'gap-3'}`}>
             <button
               type="button"
               disabled={!isMyTurn || state.turnStep !== 'DRAW'}
               onClick={() => dispatch(activePlayer.id, { type: 'DRAW_DECK' })}
               data-testid="btn-rami-draw-deck"
-              className={`w-11 h-15 rounded-lg border-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-black premium-card-back text-white transition-transform active:scale-95 ${
+              className={`rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 font-black premium-card-back text-white transition-all active:scale-95 ${
+                hasTableActivity
+                  ? 'w-11 h-15 text-[10px]'
+                  : 'w-[62px] h-[88px] sm:w-16 sm:h-22 text-xs'
+              } ${
                 isMyTurn && state.turnStep === 'DRAW'
                   ? 'border-emerald-300 ring-2 ring-emerald-400/80 cursor-pointer'
                   : 'border-slate-500 opacity-75'
               }`}
             >
-              <Layers className="w-4 h-4 text-[#e2cca0]" />
+              <Layers className={hasTableActivity ? 'w-4 h-4 text-[#e2cca0]' : 'w-6 h-6 text-[#e2cca0]'} />
               <span>{state.deck.length}</span>
             </button>
 
@@ -289,30 +338,40 @@ export function RamiTable({
               disabled={!isMyTurn || state.turnStep !== 'DRAW' || !discardTop}
               onClick={() => dispatch(activePlayer.id, { type: 'DRAW_DISCARD' })}
               data-testid="btn-rami-draw-discard"
-              className={`rounded-lg transition-transform active:scale-95 ${
+              className={`rounded-xl transition-transform active:scale-95 ${
                 isMyTurn && state.turnStep === 'DRAW' && discardTop
                   ? 'ring-2 ring-amber-400/90 cursor-pointer'
                   : 'opacity-85'
               }`}
             >
               {discardTop ? (
-                <RamiCardView card={discardTop} size="sm" />
+                <RamiCardView card={discardTop} size={hasTableActivity ? 'sm' : 'lg'} />
               ) : (
-                <div className="w-11 h-15 rounded-lg border border-dashed border-slate-600 flex items-center justify-center text-[9px] text-slate-400">
+                <div
+                  className={`${
+                    hasTableActivity ? 'w-11 h-15' : 'w-[62px] h-[88px]'
+                  } rounded-xl border border-dashed border-slate-600 flex items-center justify-center text-[9px] text-slate-400`}
+                >
                   —
                 </div>
               )}
             </button>
           </div>
 
-          <div className="flex-1 min-w-0 text-right space-y-0.5">
-            <div className="text-[11px] font-extrabold text-emerald-300 truncate">
+          <div className="flex-1 min-w-0 text-right space-y-1">
+            <div
+              className={`${
+                hasTableActivity ? 'text-[11px]' : 'text-xs sm:text-sm'
+              } font-extrabold text-emerald-300 leading-snug`}
+            >
               {localizeRamiEvent(state.lastEvent, lang)}
             </div>
             {!focusPlayer.opened ? (
               <div
                 data-testid="rami-opening-status"
-                className="flex items-center justify-end gap-2 text-[10px] font-black flex-wrap"
+                className={`flex items-center justify-end gap-2 font-black flex-wrap ${
+                  hasTableActivity ? 'text-[10px]' : 'text-[11px]'
+                }`}
               >
                 <span
                   className={`inline-flex items-center gap-0.5 ${
@@ -320,9 +379,9 @@ export function RamiTable({
                   }`}
                 >
                   {stagedStatus.hasPureRun ? (
-                    <CheckCircle2 className="w-3 h-3" />
+                    <CheckCircle2 className="w-3.5 h-3.5" />
                   ) : (
-                    <XCircle className="w-3 h-3" />
+                    <XCircle className="w-3.5 h-3.5" />
                   )}
                   {lang === 'fr' ? 'Tierce franche' : 'Pure run'}
                 </span>
@@ -338,80 +397,102 @@ export function RamiTable({
           </div>
         </div>
 
-        {/* Table Melds Area (scrollable vertically, tap a meld to extend/swap Joker) */}
-        <div
-          className="flex-1 min-h-[74px] overflow-y-auto rounded-2xl felt-tray border border-white/15 p-2 space-y-2"
-          data-testid="rami-melds-area"
-        >
-          {state.stagedMelds.length > 0 && (
-            <div className="space-y-1">
-              <div className="text-[10px] font-black uppercase text-amber-300 px-1">
-                {lang === 'fr' ? 'Ouverture en cours…' : 'Staged Opening…'}
+        {/* Table Melds Area — compact strip when empty, expands smoothly once melds are staged/played */}
+        {!hasTableActivity ? (
+          <div
+            data-testid="rami-melds-area"
+            className="shrink-0 rounded-2xl felt-tray border border-white/15 px-3 py-2.5 text-center text-[11px] font-semibold text-slate-100/90"
+          >
+            {lang === 'fr'
+              ? `Table vide — Ouvrez avec une Tierce Franche stricte (sans Joker) + ${state.config.openingThreshold} pts.`
+              : `Table empty — Open with a strict pure run (no Joker) + ${state.config.openingThreshold} pts.`}
+          </div>
+        ) : (
+          <div
+            className="flex-1 min-h-[84px] overflow-y-auto rounded-2xl felt-tray border border-white/15 p-2 space-y-2 transition-all"
+            data-testid="rami-melds-area"
+          >
+            {state.stagedMelds.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-black uppercase text-amber-300 px-1">
+                  {lang === 'fr' ? 'Ouverture en cours…' : 'Staged Opening…'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {state.stagedMelds.map((meld) => (
+                    <div
+                      key={meld.id}
+                      className={`flex items-center gap-0.5 p-1 rounded-xl border-2 border-dashed ${
+                        meld.isPureRun
+                          ? 'border-emerald-400 bg-emerald-500/15'
+                          : 'border-amber-400 bg-amber-500/15'
+                      }`}
+                    >
+                      {meld.cards.map((c) => (
+                        <RamiCardView key={c.id} card={c} size="xs" />
+                      ))}
+                    </div>
+                  ))}
+                </div>
               </div>
+            )}
+
+            {state.melds.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {state.stagedMelds.map((meld) => (
-                  <div
+                {state.melds.map((meld) => (
+                  <button
                     key={meld.id}
-                    className={`flex items-center gap-0.5 p-1 rounded-xl border-2 border-dashed ${
-                      meld.isPureRun
-                        ? 'border-emerald-400 bg-emerald-500/15'
-                        : 'border-amber-400 bg-amber-500/15'
+                    type="button"
+                    onClick={() => handleMeldTap(meld.id)}
+                    className={`flex items-center gap-0.5 p-1 rounded-xl border bg-slate-950/60 transition-colors ${
+                      focusPlayer.opened && selectedCards.length === 1 && isMyTurn && state.turnStep === 'PLAY'
+                        ? 'border-emerald-400 hover:bg-emerald-500/20 cursor-pointer'
+                        : 'border-white/20'
                     }`}
                   >
                     {meld.cards.map((c) => (
                       <RamiCardView key={c.id} card={c} size="xs" />
                     ))}
-                  </div>
+                  </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {state.melds.length === 0 && state.stagedMelds.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-[11px] font-semibold text-slate-200/80 text-center px-4">
-              {lang === 'fr'
-                ? 'Aucune combinaison posée. Ouvrez avec une Tierce Franche stricte (sans Joker) + points requis.'
-                : 'No melds on table yet. Open with a strict pure run (no Joker) + required points.'}
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {state.melds.map((meld) => (
-                <button
-                  key={meld.id}
-                  type="button"
-                  onClick={() => handleMeldTap(meld.id)}
-                  className={`flex items-center gap-0.5 p-1 rounded-xl border bg-slate-950/60 transition-colors ${
-                    focusPlayer.opened && selectedCards.length === 1 && isMyTurn && state.turnStep === 'PLAY'
-                      ? 'border-emerald-400 hover:bg-emerald-500/20 cursor-pointer'
-                      : 'border-white/20'
-                  }`}
-                >
-                  {meld.cards.map((c) => (
-                    <RamiCardView key={c.id} card={c} size="xs" />
-                  ))}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Context Action Dock (1-tap, zero drag required) */}
         <div className="flex items-center gap-1.5 flex-wrap justify-between shrink-0">
-          <button
-            type="button"
-            onClick={() => setSortMode((m) => (m === 'run' ? 'set' : 'run'))}
-            data-testid="btn-rami-sort"
-            className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
-          >
-            <ArrowDownUp className="w-3.5 h-3.5" />
-            {sortMode === 'run'
-              ? lang === 'fr'
-                ? 'Tri : Suite'
-                : 'Sort: Run'
-              : lang === 'fr'
-                ? 'Tri : Valeur'
-                : 'Sort: Set'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSortMode((m) => (m === 'run' ? 'set' : 'run'))}
+              data-testid="btn-rami-sort"
+              className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+            >
+              <ArrowDownUp className="w-3.5 h-3.5" />
+              {sortMode === 'run'
+                ? lang === 'fr'
+                  ? 'Tri : Suite'
+                  : 'Sort: Run'
+                : lang === 'fr'
+                  ? 'Tri : Valeur'
+                  : 'Sort: Set'}
+            </button>
+            <button
+              type="button"
+              onClick={handleHelperClick}
+              disabled={!isMyTurn}
+              data-testid="btn-rami-helper"
+              className="min-h-[38px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 border border-amber-400/60 text-amber-300 text-[11px] font-black flex items-center gap-1"
+            >
+              <Lightbulb className="w-3.5 h-3.5" />
+              <span>{lang === 'fr' ? 'Aide' : 'Hint'}</span>
+              {suggestions.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black leading-none">
+                  {suggestions.length}
+                </span>
+              )}
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {state.stagedMelds.length > 0 && isMyTurn && (
@@ -477,17 +558,25 @@ export function RamiTable({
           </div>
         </div>
 
-        {/* Player Hand — Priority Mobile Display (7 cards/row = 14 cards visible in 2 rows, zero clip on lift!) */}
+        {/* Player Hand — larger 'lg' cards when table is empty, seamlessly compact 'md' once melds appear! */}
         <div
-          className="rounded-2xl bg-slate-900/95 border-2 border-emerald-400/50 px-1.5 sm:px-2 py-1.5 shrink-0 shadow-xl"
+          className={`rounded-2xl bg-slate-900/95 border-2 border-emerald-400/50 px-1.5 sm:px-2 shrink-0 shadow-xl transition-all ${
+            hasTableActivity ? 'py-1.5' : 'py-2.5'
+          }`}
           data-testid="rami-hand"
         >
-          <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5 pt-3.5 pb-1 max-h-[210px] overflow-y-auto">
+          <div
+            className={`flex flex-wrap justify-center pt-3.5 pb-1 overflow-y-auto ${
+              hasTableActivity
+                ? 'gap-1 sm:gap-1.5 max-h-[210px]'
+                : 'gap-1.5 sm:gap-2 max-h-[280px]'
+            }`}
+          >
             {displayedHand.map((card) => (
               <RamiCardView
                 key={card.id}
                 card={card}
-                size="md"
+                size={hasTableActivity ? 'md' : 'lg'}
                 selected={selectedIds.includes(card.id)}
                 onClick={() => toggleCardSelection(card.id)}
                 disabled={!isMyTurn}
