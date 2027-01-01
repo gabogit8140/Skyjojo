@@ -658,9 +658,9 @@ export function RamiTable({
                             </button>
                           )}
                         </div>
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex items-center gap-1 flex-wrap">
                           {meld.cards.map((c) => (
-                            <RamiCardView key={c.id} card={c} size="xs" />
+                            <RamiCardView key={c.id} card={c} size="sm" />
                           ))}
                         </div>
                       </div>
@@ -690,6 +690,80 @@ export function RamiTable({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Live Selection Preview Tray — clearly shows what you are about to lay down */}
+        {selectedCards.length > 0 && (
+          <div
+            data-testid="rami-selection-preview"
+            className={`shrink-0 rounded-2xl border-2 px-2.5 py-1.5 flex flex-col gap-1 transition-all shadow-lg ${
+              selectedEval?.isPureRun
+                ? 'border-emerald-400 bg-emerald-500/15'
+                : selectedEval
+                  ? 'border-indigo-400 bg-indigo-500/15'
+                  : selectedCards.length >= 3
+                    ? 'border-rose-400/70 bg-rose-500/10'
+                    : 'border-slate-600/80 bg-slate-900/90'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase">
+              <span
+                className={
+                  selectedEval?.isPureRun
+                    ? 'text-emerald-300'
+                    : selectedEval
+                      ? 'text-indigo-300'
+                      : selectedCards.length >= 3
+                        ? 'text-rose-300'
+                        : 'text-slate-300'
+                }
+              >
+                {selectedEval
+                  ? `${
+                      selectedEval.isPureRun
+                        ? lang === 'fr'
+                          ? 'Tierce Franche ✓'
+                          : 'Pure Run ✓'
+                        : selectedEval.kind === 'run'
+                          ? lang === 'fr'
+                            ? 'Suite valide'
+                            : 'Valid run'
+                          : lang === 'fr'
+                            ? 'Brelan valide'
+                            : 'Valid set'
+                    } · ${selectedEval.points} pts`
+                  : selectedCards.length >= 3
+                    ? lang === 'fr'
+                      ? 'Combinaison invalide'
+                      : 'Invalid meld'
+                    : lang === 'fr'
+                      ? `Sélection (${selectedCards.length})`
+                      : `Selected (${selectedCards.length})`}
+              </span>
+              <span className="text-[9px] font-semibold normal-case text-slate-300/90">
+                {lang === 'fr' ? 'Touchez une carte pour la retirer' : 'Tap a card to remove'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {(selectedEval ? selectedEval.orderedCards : selectedIds
+                .map((id) => focusPlayer.hand.find((c) => c.id === id))
+                .filter((c): c is NonNullable<typeof c> => Boolean(c))
+              ).map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => toggleCardSelection(card.id)}
+                  aria-label={lang === 'fr' ? 'Retirer de la sélection' : 'Remove from selection'}
+                  className="shrink-0 relative rounded-lg hover:opacity-80 active:scale-95 transition-transform"
+                >
+                  <RamiCardView card={card} size="sm" />
+                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-900/90 border border-slate-400 text-white text-[9px] font-black flex items-center justify-center leading-none">
+                    ×
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
