@@ -22,6 +22,7 @@ import { SavedRoomsPanel } from './SavedRoomsPanel';
 
 interface HomeScreenProps {
   initialInvite: InvitePayload | null;
+  initialTab?: 'create' | 'join' | 'local';
   savedMatch: SavedMatch | null;
   savedRooms: SavedRoom[];
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
@@ -53,6 +54,7 @@ type HomeTab = 'create' | 'join' | 'local';
 
 export function HomeScreen({
   initialInvite,
+  initialTab,
   savedMatch,
   savedRooms,
   incomingPing,
@@ -70,7 +72,13 @@ export function HomeScreen({
   onDismissPing,
 }: HomeScreenProps) {
   const { lang, t } = useI18n();
-  const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : 'create');
+  const [tab, setTab] = useState<HomeTab>(initialInvite ? 'join' : (initialTab ?? 'create'));
+
+  useEffect(() => {
+    if (initialTab && !initialInvite) {
+      setTab(initialTab);
+    }
+  }, [initialInvite, initialTab]);
   const [name, setName] = useState<string>(() => savedRooms[0]?.selfName ?? '');
   const [roomName, setRoomName] = useState<string>(initialInvite?.roomName ?? '');
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');

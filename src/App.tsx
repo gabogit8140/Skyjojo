@@ -19,6 +19,9 @@ function SkyjojoShell() {
   const [selectedView, setSelectedView] = useState<'hub' | 'skyjo'>(() =>
     initialInvite ? 'skyjo' : 'hub',
   );
+  const [skyjoTab, setSkyjoTab] = useState<'create' | 'join' | 'local'>(() =>
+    initialInvite ? 'join' : 'create',
+  );
   const [flip7Config, setFlip7Config] = useState<{
     playerNames: string[];
     vsBots: boolean;
@@ -72,7 +75,13 @@ function SkyjojoShell() {
     if (state.mode === 'idle' && selectedView === 'hub') {
       return (
         <GameHub
-          onSelectSkyjo={() => setSelectedView('skyjo')}
+          savedRooms={state.savedRooms}
+          incomingPing={state.incomingPing}
+          onSelectSkyjo={(tab = 'create') => {
+            setSkyjoTab(tab);
+            setSelectedView('skyjo');
+          }}
+          onReopenSavedRoom={(room) => void actions.reopenSavedRoom(room)}
           onStartFlip7={(playerNames, vsBots, botCount) =>
             setFlip7Config({ playerNames, vsBots, botCount })
           }
@@ -99,6 +108,7 @@ function SkyjojoShell() {
           </div>
           <HomeScreen
           initialInvite={initialInvite}
+          initialTab={skyjoTab}
           savedMatch={state.savedMatch}
           savedRooms={state.savedRooms}
           incomingPing={state.incomingPing}

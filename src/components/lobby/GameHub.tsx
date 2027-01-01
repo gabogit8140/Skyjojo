@@ -1,13 +1,18 @@
-import { Flame, Play, ShieldCheck, Spade, Sparkles, Users } from 'lucide-react';
+import { BellRing, Flame, Lock, Play, ShieldCheck, Spade, Sparkles, Users, Wifi } from 'lucide-react';
 import { useState } from 'react';
 import type { RamiConfig } from '../../engine/rami/types';
 import { useI18n } from '../../i18n/LanguageContext';
+import type { RoomWakePing } from '../../network/roomPing';
+import type { SavedRoom } from '../../storage/savedRooms';
 import { BrandMark } from '../common/BrandMark';
 import { LanguageToggle } from '../common/LanguageToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 
 interface GameHubProps {
-  onSelectSkyjo: () => void;
+  savedRooms: SavedRoom[];
+  incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
+  onSelectSkyjo: (tab?: 'create' | 'join' | 'local') => void;
+  onReopenSavedRoom: (room: SavedRoom) => void;
   onStartFlip7: (playerNames: string[], vsBots: boolean, botCount: number) => void;
   onStartRami: (
     playerNames: string[],
@@ -17,7 +22,14 @@ interface GameHubProps {
   ) => void;
 }
 
-export function GameHub({ onSelectSkyjo, onStartFlip7, onStartRami }: GameHubProps) {
+export function GameHub({
+  savedRooms,
+  incomingPing,
+  onSelectSkyjo,
+  onReopenSavedRoom,
+  onStartFlip7,
+  onStartRami,
+}: GameHubProps) {
   const { lang } = useI18n();
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
@@ -69,7 +81,7 @@ export function GameHub({ onSelectSkyjo, onStartFlip7, onStartRami }: GameHubPro
         </div>
 
         {/* Optional Player Name for instant 1-tap start */}
-        <div className="max-w-xs w-full mx-auto">
+        <div className="max-w-md w-full mx-auto space-y-2.5">
           <input
             type="text"
             value={playerName}
@@ -79,6 +91,60 @@ export function GameHub({ onSelectSkyjo, onStartFlip7, onStartRami }: GameHubPro
             data-testid="input-hub-name"
             className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-base sm:text-sm text-center font-bold focus:outline-none focus:border-emerald-400"
           />
+
+          {/* Always-visible 1-tap Online Rooms Bar (Create / Join / Saved Rooms) */}
+          <div className="grid grid-cols-2 gap-2" data-testid="hub-rooms-bar">
+            <button
+              type="button"
+              onClick={() => onSelectSkyjo('create')}
+              data-testid="hub-create-room"
+              className="min-h-[46px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform"
+            >
+              <Wifi className="w-4 h-4 shrink-0" />
+              <span>{lang === 'fr' ? 'Créer un salon' : 'Create Room'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectSkyjo('join')}
+              data-testid="hub-join-room"
+              className="min-h-[46px] px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform"
+            >
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>{lang === 'fr' ? 'Rejoindre' : 'Join Room'}</span>
+            </button>
+          </div>
+
+          {incomingPing && (
+            <button
+              type="button"
+              onClick={() => onReopenSavedRoom(incomingPing.room)}
+              data-testid="hub-incoming-ping"
+              className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500/20 border-2 border-emerald-400 text-emerald-300 text-xs font-extrabold flex items-center justify-center gap-2 shadow-md"
+            >
+              <BellRing className="w-4 h-4 animate-bounce shrink-0" />
+              <span className="truncate">
+                {lang === 'fr'
+                  ? `${incomingPing.ping.senderName} vous invite dans ${incomingPing.room.roomName || incomingPing.room.roomCode} !`
+                  : `${incomingPing.ping.senderName} invited you to ${incomingPing.room.roomName || incomingPing.room.roomCode}!`}
+              </span>
+            </button>
+          )}
+
+          {savedRooms.length > 0 && !incomingPing && (
+            <button
+              type="button"
+              onClick={() => onSelectSkyjo('join')}
+              data-testid="hub-saved-rooms-link"
+              className="w-full min-h-[38px] px-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center justify-center gap-1.5"
+            >
+              <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>
+                {lang === 'fr'
+                  ? `Voir mes salons enregistrés (${savedRooms.length})`
+                  : `View Saved Rooms (${savedRooms.length})`}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* 3-Game Arcade Grid */}
@@ -103,7 +169,7 @@ export function GameHub({ onSelectSkyjo, onStartFlip7, onStartRami }: GameHubPro
             </div>
             <button
               type="button"
-              onClick={onSelectSkyjo}
+              onClick={() => onSelectSkyjo('create')}
               data-testid="hub-play-skyjo"
               className="w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform"
             >
