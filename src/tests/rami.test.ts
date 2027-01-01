@@ -199,6 +199,10 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     expect(staged.ok).toBe(true);
     if (!staged.ok) return;
     expect(staged.state.stagedMelds).toHaveLength(1);
+    // Privacy check: guest-2 (active) sees their trial meld; host-1 (opponent) MUST NOT see it!
+    expect(sanitizeRamiStateForPlayer(staged.state, 'guest-2').stagedMelds).toHaveLength(1);
+    expect(sanitizeRamiStateForPlayer(staged.state, 'host-1').stagedMelds).toHaveLength(0);
+    expect(sanitizeRamiStateForPlayer(staged.state, 'host-1').stagedOpening).toBe(false);
     const meldId = staged.state.stagedMelds[0]!.id;
     const unstaged = applyRamiIntent(staged.state, 'guest-2', {
       type: 'UNSTAGE_MELD',

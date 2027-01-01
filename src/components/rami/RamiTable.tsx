@@ -451,8 +451,8 @@ export function RamiTable({
         </div>
       </header>
 
-      {/* Main Content */}
-      <div className="flex-1 min-h-0 flex flex-col px-2.5 sm:px-4 py-1.5 gap-1.5 max-w-4xl w-full mx-auto overflow-hidden">
+      {/* Main Content — scrollable on mobile so laid-down melds and hand never crush each other */}
+      <div className="flex-1 min-h-0 flex flex-col px-2.5 sm:px-4 py-1.5 gap-1.5 max-w-4xl w-full mx-auto overflow-y-auto">
         {roomCode && onSwitchGame && (
           <div className="shrink-0">
             <RoomGameSwitcher
@@ -588,7 +588,7 @@ export function RamiTable({
           </div>
         ) : (
           <div
-            className="flex-1 min-h-[84px] overflow-y-auto rounded-2xl felt-tray border border-white/15 p-2 space-y-2 transition-all"
+            className="shrink-0 sm:shrink sm:flex-1 min-h-[112px] overflow-y-auto rounded-2xl felt-tray border border-white/15 p-2 space-y-2 transition-all"
             data-testid="rami-melds-area"
           >
             {state.stagedMelds.length > 0 && (
@@ -600,15 +600,15 @@ export function RamiTable({
                     : 'border-amber-400 bg-amber-500/12'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-black uppercase">
+                <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-black uppercase flex-wrap">
                   <span className={stagedStatus.canOpen ? 'text-emerald-300' : 'text-amber-300'}>
                     {stagedStatus.canOpen
                       ? lang === 'fr'
-                        ? 'Ouverture prête ✓'
-                        : 'Opening ready ✓'
+                        ? 'Ouverture prête ✓ · Privé'
+                        : 'Opening ready ✓ · Private'
                       : lang === 'fr'
-                        ? 'Ouverture en cours de validation…'
-                        : 'Validating opening…'}
+                        ? 'Test de pose · Privé (invisible aux autres)'
+                        : 'Trial meld · Private (hidden from others)'}
                   </span>
                   <span className="text-amber-300">
                     {stagedStatus.points}/{state.config.openingThreshold} pts
@@ -671,20 +671,20 @@ export function RamiTable({
             )}
 
             {state.melds.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {state.melds.map((meld) => (
                   <button
                     key={meld.id}
                     type="button"
                     onClick={() => handleMeldTap(meld.id)}
-                    className={`flex items-center gap-0.5 p-1 rounded-xl border bg-slate-950/60 transition-colors ${
+                    className={`flex items-center gap-1 p-1.5 rounded-xl border-2 bg-slate-950/75 shadow-md transition-colors ${
                       focusPlayer.opened && selectedCards.length === 1 && isMyTurn && state.turnStep === 'PLAY'
                         ? 'border-emerald-400 hover:bg-emerald-500/20 cursor-pointer'
-                        : 'border-white/20'
+                        : 'border-white/25'
                     }`}
                   >
                     {meld.cards.map((c) => (
-                      <RamiCardView key={c.id} card={c} size="xs" />
+                      <RamiCardView key={c.id} card={c} size="sm" />
                     ))}
                   </button>
                 ))}

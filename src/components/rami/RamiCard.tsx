@@ -52,6 +52,7 @@ export function RamiCardView({
       onClick={disabled ? undefined : onClick}
       disabled={onClick ? disabled : undefined}
       data-testid={testId}
+      data-rami-card="true"
       data-newly-drawn={newlyDrawn ? 'true' : undefined}
       aria-label={card.isJoker ? 'Joker' : `${rank} ${card.suit ?? ''}`}
       aria-pressed={onClick ? selected : undefined}
@@ -68,6 +69,7 @@ export function RamiCardView({
     >
       {newlyDrawn && size !== 'xs' && (
         <span
+          style={{ color: '#0f172a' }}
           className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[7px] sm:text-[8px] font-black uppercase tracking-tight leading-none whitespace-nowrap shadow pointer-events-none z-20"
           data-testid="rami-newly-drawn-badge"
         >
@@ -75,15 +77,26 @@ export function RamiCardView({
         </span>
       )}
       {size !== 'xs' && !card.isJoker && (
-        <span className="absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-extrabold leading-none">
+        <span
+          style={{ color: red ? '#be123c' : '#0f172a' }}
+          className="absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-extrabold leading-none"
+        >
           {rank}
         </span>
       )}
-      <span className={card.isJoker ? 'text-base sm:text-xl' : size === 'xs' ? 'text-[10px]' : 'text-base sm:text-lg'}>
+      <span
+        style={{ color: card.isJoker ? '#ffffff' : red ? '#be123c' : '#0f172a' }}
+        className={card.isJoker ? 'text-base sm:text-xl' : size === 'xs' ? 'text-[10px]' : 'text-base sm:text-lg'}
+      >
         {card.isJoker ? '🃏' : suit}
       </span>
       {size !== 'xs' && !card.isJoker && (
-        <span className="text-[10px] sm:text-[11px] font-black mt-0.5">{rank}</span>
+        <span
+          style={{ color: red ? '#be123c' : '#0f172a' }}
+          className="text-[10px] sm:text-[11px] font-black mt-0.5"
+        >
+          {rank}
+        </span>
       )}
     </Comp>
   );

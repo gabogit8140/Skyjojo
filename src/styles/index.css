@@ -275,8 +275,33 @@ html[data-theme="light"] .felt-tray {
     0 6px 20px -4px rgba(15, 39, 28, 0.2);
 }
 
-html[data-theme="light"] .felt-tray span {
+html[data-theme="light"] .felt-tray > div > span,
+html[data-theme="light"] .felt-tray > span {
   color: #f8fafc;
+}
+
+/* NEVER override Rami playing-card colors inside felt-tray or staged-zone */
+html[data-theme="light"] [data-rami-card="true"],
+html[data-theme="light"] [data-rami-card="true"] span {
+  color: inherit;
+}
+html[data-theme="light"] [data-testid^="rami-staged-meld-"] .text-amber-300 {
+  color: #92400e !important;
+}
+html[data-theme="light"] [data-testid^="rami-staged-meld-"] .text-emerald-300 {
+  color: #065f46 !important;
+}
+html[data-theme="light"] [data-testid="rami-staged-zone"] > div:first-child > span {
+  color: #0f172a !important;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+html[data-theme="light"] [data-testid="btn-rami-confirm-open"]:disabled,
+html[data-theme="light"] [data-testid="btn-rami-stage-meld"]:disabled {
+  background-color: #e2e8f0 !important;
+  color: #475569 !important;
+  border: 1px solid #cbd5e1 !important;
 }
 
 html[data-theme="light"] .premium-card {
