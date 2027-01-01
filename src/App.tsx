@@ -234,6 +234,9 @@ function SkyjojoShell() {
           roomCode={state.roomCode}
           isHost={state.isHost}
           savedGames={state.roomSavedGames}
+          externalState={state.ramiState}
+          selfPlayerId={state.selfPlayerId}
+          onSendIntent={actions.sendRamiIntent}
           onSwitchGame={actions.switchRoomGame}
           onExit={() => actions.switchRoomGame('skyjo')}
         />

@@ -79,7 +79,19 @@ export function HomeScreen({
       setTab(initialTab);
     }
   }, [initialInvite, initialTab]);
-  const [name, setName] = useState<string>(() => savedRooms[0]?.selfName ?? '');
+  const [name, setName] = useState<string>(() => {
+    const inviteCode = initialInvite?.roomCode.trim().toUpperCase();
+    const matchedRoom = inviteCode
+      ? savedRooms.find((r) => r.roomCode === inviteCode)
+      : undefined;
+    if (matchedRoom?.selfName) return matchedRoom.selfName;
+    if (savedRooms[0]?.selfName) return savedRooms[0].selfName;
+    try {
+      return localStorage.getItem('skyjojo-hub-name') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [roomName, setRoomName] = useState<string>(initialInvite?.roomName ?? '');
   const [roomCode, setRoomCode] = useState<string>(initialInvite?.roomCode ?? '');
   const [passphrase, setPassphrase] = useState<string>(initialInvite?.passphrase ?? '');
@@ -93,15 +105,28 @@ export function HomeScreen({
     setRoomCode(initialInvite.roomCode);
     setPassphrase(initialInvite.passphrase);
     if (initialInvite.roomName) setRoomName(initialInvite.roomName);
+    const matched = savedRooms.find(
+      (r) => r.roomCode === initialInvite.roomCode.trim().toUpperCase(),
+    );
+    const rememberedName = matched?.selfName || name.trim();
+    if (matched?.selfName && !name.trim()) {
+      setName(matched.selfName);
+    }
     setShowManualCreds(false);
     setFormError(null);
     setQrScannedBanner(
-      lang === 'fr'
-        ? `Invitation prête : ${initialInvite.roomName ? `« ${initialInvite.roomName} » (${initialInvite.roomCode})` : initialInvite.roomCode}. Entrez votre pseudo pour rejoindre !`
-        : `Invite ready: ${initialInvite.roomName ? `"${initialInvite.roomName}" (${initialInvite.roomCode})` : initialInvite.roomCode}. Enter your display name to join!`,
+      rememberedName
+        ? lang === 'fr'
+          ? `Salon prêt (${initialInvite.roomName || initialInvite.roomCode}) — reconnectez-vous en tant que ${rememberedName} !`
+          : `Room ready (${initialInvite.roomName || initialInvite.roomCode}) — reconnect as ${rememberedName}!`
+        : lang === 'fr'
+          ? `Invitation prête : ${initialInvite.roomName ? `« ${initialInvite.roomName} » (${initialInvite.roomCode})` : initialInvite.roomCode}. Entrez votre pseudo pour rejoindre !`
+          : `Invite ready: ${initialInvite.roomName ? `"${initialInvite.roomName}" (${initialInvite.roomCode})` : initialInvite.roomCode}. Enter your display name to join!`,
     );
-    window.setTimeout(() => guestNameInputRef.current?.focus(), 60);
-  }, [initialInvite, lang]);
+    if (!rememberedName) {
+      window.setTimeout(() => guestNameInputRef.current?.focus(), 60);
+    }
+  }, [initialInvite, lang, savedRooms]);
 
   const isStandalone =
     typeof window !== 'undefined' &&

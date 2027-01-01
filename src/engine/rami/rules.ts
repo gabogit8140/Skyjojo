@@ -280,6 +280,18 @@ export function applyRamiIntent(
       return { ok: true, state };
     }
 
+    case 'UNSTAGE_MELD': {
+      const idx = state.stagedMelds.findIndex((m) => m.id === intent.meldId);
+      if (idx < 0) return { ok: false, error: 'Staged meld not found.' };
+      const [removed] = state.stagedMelds.splice(idx, 1);
+      if (removed) {
+        player.hand.push(...removed.cards);
+      }
+      state.stagedOpening = state.stagedMelds.length > 0;
+      state.lastEvent = 'Staged meld returned to hand.';
+      return { ok: true, state };
+    }
+
     case 'CANCEL_STAGED': {
       if (state.stagedMelds.length === 0) return { ok: true, state };
       rollbackStagedMelds(state, state.currentPlayerIndex);

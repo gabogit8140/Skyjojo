@@ -50,6 +50,9 @@ interface RamiTableProps {
   roomCode?: string;
   isHost?: boolean;
   savedGames?: RoomGameType[];
+  externalState?: RamiGameState | null;
+  selfPlayerId?: string;
+  onSendIntent?: (intent: RamiIntent) => void;
   onSwitchGame?: (gameType: RoomGameType) => void;
   onExit: () => void;
 }
@@ -85,12 +88,16 @@ export function RamiTable({
   roomCode,
   isHost = true,
   savedGames = [],
+  externalState = null,
+  selfPlayerId,
+  onSendIntent,
   onSwitchGame,
   onExit,
 }: RamiTableProps) {
   const { lang } = useI18n();
-  const [state, setState] = useState<RamiGameState>(() => {
-    if (roomCode) {
+  const isOnlineSynced = Boolean(roomCode && onSendIntent);
+  const [localState, setLocalState] = useState<RamiGameState>(() => {
+    if (roomCode && !onSendIntent) {
       const saved = loadRoomGameSnapshot<RamiGameState>(roomCode, 'rami');
       if (saved && Array.isArray(saved.players) && saved.players.length > 0) {
         return saved;
@@ -121,21 +128,23 @@ export function RamiTable({
     );
   });
 
+  const state = isOnlineSynced && externalState ? externalState : localState;
+
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<'run' | 'set'>('run');
   const [hintCursor, setHintCursor] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
-  // Auto-save Rami match state per room whenever it progresses
+  // Auto-save Rami match state per room whenever it progresses (local/fallback mode)
   useEffect(() => {
-    if (!roomCode) return;
+    if (!roomCode || isOnlineSynced) return;
     if (state.phase === 'GAME_END') {
       clearRoomGameSnapshot(roomCode, 'rami');
       return;
     }
     saveRoomGameSnapshot(roomCode, 'rami', state, state.roundNumber);
-  }, [roomCode, state]);
+  }, [isOnlineSynced, roomCode, state]);
 
   const showNotice = (msg: string) => {
     setErrorToast(msg);
@@ -143,7 +152,12 @@ export function RamiTable({
   };
 
   const dispatch = (actorId: string, intent: RamiIntent) => {
-    setState((prev) => {
+    if (isOnlineSynced && onSendIntent) {
+      onSendIntent(intent);
+      setSelectedIds([]);
+      return;
+    }
+    setLocalState((prev) => {
       const res = applyRamiIntent(prev, actorId, intent);
       if (!res.ok) {
         showNotice(res.error);
@@ -154,9 +168,10 @@ export function RamiTable({
     });
   };
 
-  // Automatic local bot AI loop
+  // Automatic local bot AI loop (only host runs bots when online)
   useEffect(() => {
     if (state.phase !== 'PLAYING') return;
+    if (isOnlineSynced && !isHost) return;
     const active = state.players[state.currentPlayerIndex];
     if (!active?.isBot) return;
 
@@ -165,13 +180,17 @@ export function RamiTable({
       if (intent) dispatch(active.id, intent);
     }, state.turnStep === 'DRAW' ? 520 : 620);
     return () => window.clearTimeout(timer);
-  }, [state]);
+  }, [isHost, isOnlineSynced, state]);
 
   const activePlayer = state.players[state.currentPlayerIndex] ?? state.players[0]!;
-  const focusPlayer = vsBots
-    ? state.players.find((p) => !p.isBot) ?? activePlayer
-    : activePlayer;
-  const isMyTurn = !vsBots || activePlayer.id === focusPlayer.id;
+  const focusPlayer = isOnlineSynced && selfPlayerId
+    ? state.players.find((p) => p.id === selfPlayerId) ?? activePlayer
+    : vsBots
+      ? state.players.find((p) => !p.isBot) ?? activePlayer
+      : activePlayer;
+  const isMyTurn = isOnlineSynced && selfPlayerId
+    ? activePlayer.id === selfPlayerId
+    : !vsBots || activePlayer.id === focusPlayer.id;
   const opponents = state.players.filter((p) => p.id !== focusPlayer.id);
 
   const displayedHand = useMemo(
@@ -246,15 +265,28 @@ export function RamiTable({
     const meld = state.melds.find((m) => m.id === meldId);
     if (!meld) return;
     if (!single.isJoker && meld.cards.some((c) => c.isJoker)) {
-      const swapRes = applyRamiIntent(state, activePlayer.id, {
-        type: 'SWAP_JOKER',
-        meldId,
-        cardId: single.id,
-      });
-      if (swapRes.ok) {
-        setState(swapRes.state);
-        setSelectedIds([]);
-        return;
+      if (isOnlineSynced && onSendIntent) {
+        const preview = applyRamiIntent(state, activePlayer.id, {
+          type: 'SWAP_JOKER',
+          meldId,
+          cardId: single.id,
+        });
+        if (preview.ok) {
+          onSendIntent({ type: 'SWAP_JOKER', meldId, cardId: single.id });
+          setSelectedIds([]);
+          return;
+        }
+      } else {
+        const swapRes = applyRamiIntent(state, activePlayer.id, {
+          type: 'SWAP_JOKER',
+          meldId,
+          cardId: single.id,
+        });
+        if (swapRes.ok) {
+          setLocalState(swapRes.state);
+          setSelectedIds([]);
+          return;
+        }
       }
     }
     dispatch(activePlayer.id, { type: 'EXTEND_MELD', meldId, cardId: single.id });
@@ -454,25 +486,80 @@ export function RamiTable({
             data-testid="rami-melds-area"
           >
             {state.stagedMelds.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[10px] font-black uppercase text-amber-300 px-1">
-                  {lang === 'fr' ? 'Ouverture en cours…' : 'Staged Opening…'}
+              <div
+                data-testid="rami-staged-zone"
+                className={`space-y-1.5 p-2 rounded-xl border-2 transition-all ${
+                  stagedStatus.canOpen
+                    ? 'border-emerald-400 bg-emerald-500/15 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                    : 'border-amber-400 bg-amber-500/12'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-black uppercase">
+                  <span className={stagedStatus.canOpen ? 'text-emerald-300' : 'text-amber-300'}>
+                    {stagedStatus.canOpen
+                      ? lang === 'fr'
+                        ? 'Ouverture prête ✓'
+                        : 'Opening ready ✓'
+                      : lang === 'fr'
+                        ? 'Ouverture en cours de validation…'
+                        : 'Validating opening…'}
+                  </span>
+                  <span className="text-amber-300">
+                    {stagedStatus.points}/{state.config.openingThreshold} pts
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {state.stagedMelds.map((meld) => (
-                    <div
-                      key={meld.id}
-                      className={`flex items-center gap-0.5 p-1 rounded-xl border-2 border-dashed ${
-                        meld.isPureRun
-                          ? 'border-emerald-400 bg-emerald-500/15'
-                          : 'border-amber-400 bg-amber-500/15'
-                      }`}
-                    >
-                      {meld.cards.map((c) => (
-                        <RamiCardView key={c.id} card={c} size="xs" />
-                      ))}
-                    </div>
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {state.stagedMelds.map((meld) => {
+                    const meldPts = evaluateMeld(meld.cards)?.points ?? 0;
+                    return (
+                      <div
+                        key={meld.id}
+                        data-testid={`rami-staged-meld-${meld.id}`}
+                        className={`relative flex flex-col gap-1 p-1.5 rounded-xl border-2 transition-all shadow-md ${
+                          meld.isPureRun
+                            ? 'border-emerald-400 bg-emerald-500/20 ring-2 ring-emerald-400/50'
+                            : 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[9px] font-black">
+                          <span className={meld.isPureRun ? 'text-emerald-300' : 'text-amber-300'}>
+                            {meld.isPureRun
+                              ? lang === 'fr'
+                                ? 'Tierce Franche ✓'
+                                : 'Pure Run ✓'
+                              : meld.kind === 'run'
+                                ? lang === 'fr'
+                                  ? 'Suite'
+                                  : 'Run'
+                                : lang === 'fr'
+                                  ? 'Brelan'
+                                  : 'Set'}{' '}
+                            · {meldPts}p
+                          </span>
+                          {isMyTurn && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                dispatch(activePlayer.id, {
+                                  type: 'UNSTAGE_MELD',
+                                  meldId: meld.id,
+                                })
+                              }
+                              aria-label={lang === 'fr' ? 'Retirer cette combinaison' : 'Remove meld'}
+                              className="w-4 h-4 rounded-full bg-slate-900/80 text-slate-200 hover:bg-rose-600 flex items-center justify-center text-[10px] leading-none"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {meld.cards.map((c) => (
+                            <RamiCardView key={c.id} card={c} size="xs" />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -599,11 +686,17 @@ export function RamiTable({
           </div>
         </div>
 
-        {/* Player Hand — larger 'lg' cards when table is empty, seamlessly compact 'md' once melds appear! */}
+        {/* Player Hand — highlights valid meld selection with emerald/indigo ring! */}
         <div
-          className={`rounded-2xl bg-slate-900/95 border-2 border-emerald-400/50 px-1.5 sm:px-2 shrink-0 shadow-xl transition-all ${
-            hasTableActivity ? 'py-1.5' : 'py-2.5'
-          }`}
+          className={`rounded-2xl bg-slate-900/95 border-2 px-1.5 sm:px-2 shrink-0 shadow-xl transition-all ${
+            selectedEval?.isPureRun
+              ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_24px_rgba(16,185,129,0.35)]'
+              : selectedEval
+                ? 'border-indigo-400 ring-2 ring-indigo-400/45 shadow-[0_0_20px_rgba(99,102,241,0.3)]'
+                : isMyTurn
+                  ? 'border-emerald-400/60'
+                  : 'border-slate-700/80 opacity-90'
+          } ${hasTableActivity ? 'py-1.5' : 'py-2.5'}`}
           data-testid="rami-hand"
         >
           <div

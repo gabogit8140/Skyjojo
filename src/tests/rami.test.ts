@@ -3,7 +3,9 @@ import { computeRamiBotIntent } from '../engine/rami/bot';
 import { createRamiDeck } from '../engine/rami/deck';
 import { computeStagedOpeningStatus, evaluateMeld } from '../engine/rami/melds';
 import { applyRamiIntent, createRamiGame } from '../engine/rami/rules';
+import { sanitizeRamiStateForPlayer } from '../engine/rami/sanitize';
 import type { RamiCard, RamiSuit } from '../engine/rami/types';
+import { parseClientMessage, parseHostMessage } from '../network/protocol';
 
 function c(id: string, rank: number, suit: RamiSuit | null, isJoker = false): RamiCard {
   return { id, rank, suit, isJoker };
@@ -116,8 +118,84 @@ describe('Rami Engine (Strict Tierce Franche)', () => {
     expect(r4.state.players[0]!.hand.some((x) => x.isJoker)).toBe(true);
   });
 
-  it('DEEP FUZZ: 20 bot-vs-bot Rami rounds complete cleanly without errors', () => {
-    for (let i = 0; i < 20; i += 1) {
+  it('MULTIPLAYER SYNC & UNSTAGE: hands off turn properly to player 2, masks hands, and validates wire messages', () => {
+    let hostState = createRamiGame(
+      [
+        { id: 'host-1', name: 'Alice', isBot: false },
+        { id: 'guest-2', name: 'Bob', isBot: false },
+      ],
+      { openingThreshold: 51, targetScore: 200 },
+    );
+
+    // 1. Host draws a card -> guest cannot see host's hand or deck cards
+    const d1 = applyRamiIntent(hostState, 'host-1', { type: 'DRAW_DECK' });
+    expect(d1.ok).toBe(true);
+    if (!d1.ok) return;
+    hostState = d1.state;
+
+    const viewForGuest = sanitizeRamiStateForPlayer(hostState, 'guest-2');
+    expect(viewForGuest.players[0]!.hand.every((x) => x.id.startsWith('hidden-'))).toBe(true);
+    expect(viewForGuest.players[1]!.hand.every((x) => !x.id.startsWith('hidden-'))).toBe(true);
+    expect(viewForGuest.deck.every((x) => x.id.startsWith('hidden-'))).toBe(true);
+
+    // 2. Host discards -> turn MUST pass immediately to guest-2 in DRAW step
+    const discardCard = hostState.players[0]!.hand[0]!;
+    const disc1 = applyRamiIntent(hostState, 'host-1', {
+      type: 'DISCARD',
+      cardId: discardCard.id,
+    });
+    expect(disc1.ok).toBe(true);
+    if (!disc1.ok) return;
+    hostState = disc1.state;
+
+    expect(hostState.currentPlayerIndex).toBe(1);
+    expect(hostState.turnStep).toBe('DRAW');
+
+    // Host cannot play out of turn anymore
+    expect(applyRamiIntent(hostState, 'host-1', { type: 'DRAW_DECK' }).ok).toBe(false);
+
+    // 3. Guest sends RAMI_INTENT over wire schema -> host validates & executes
+    const wireDraw = parseClientMessage({ type: 'RAMI_INTENT', intent: { type: 'DRAW_DECK' } });
+    expect(wireDraw).not.toBeNull();
+    const guestDraw = applyRamiIntent(hostState, 'guest-2', { type: 'DRAW_DECK' });
+    expect(guestDraw.ok).toBe(true);
+    if (!guestDraw.ok) return;
+    hostState = guestDraw.state;
+
+    // 4. Broadcast RAMI_STATE_SYNC passes strict HostToClientMessage validation
+    const syncMsg = parseHostMessage({
+      type: 'RAMI_STATE_SYNC',
+      state: sanitizeRamiStateForPlayer(hostState, 'guest-2'),
+    });
+    expect(syncMsg).not.toBeNull();
+
+    // 5. UNSTAGE_MELD returns a single staged meld back to hand cleanly
+    hostState.players[1]!.hand = [
+      c('s1', 4, 'hearts'),
+      c('s2', 5, 'hearts'),
+      c('s3', 6, 'hearts'),
+      c('s4', 9, 'clubs'),
+    ];
+    const staged = applyRamiIntent(hostState, 'guest-2', {
+      type: 'STAGE_MELD',
+      cardIds: ['s1', 's2', 's3'],
+    });
+    expect(staged.ok).toBe(true);
+    if (!staged.ok) return;
+    expect(staged.state.stagedMelds).toHaveLength(1);
+    const meldId = staged.state.stagedMelds[0]!.id;
+    const unstaged = applyRamiIntent(staged.state, 'guest-2', {
+      type: 'UNSTAGE_MELD',
+      meldId,
+    });
+    expect(unstaged.ok).toBe(true);
+    if (!unstaged.ok) return;
+    expect(unstaged.state.stagedMelds).toHaveLength(0);
+    expect(unstaged.state.players[1]!.hand).toHaveLength(4);
+  });
+
+  it('DEEP FUZZ: 50 bot-vs-bot Rami rounds complete cleanly without errors', () => {
+    for (let i = 0; i < 50; i += 1) {
       let state = createRamiGame(
         [
           { id: 'b1', name: 'Bot 1', isBot: true },

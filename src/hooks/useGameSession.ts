@@ -6,6 +6,13 @@ import {
 } from '../audio/voiceBrag';
 import { computeBotIntent } from '../engine/bot';
 import {
+  applyRamiIntent,
+  createRamiGame,
+  DEFAULT_RAMI_CONFIG,
+} from '../engine/rami/rules';
+import { sanitizeRamiStateForPlayer } from '../engine/rami/sanitize';
+import type { RamiGameState, RamiIntent } from '../engine/rami/types';
+import {
   applyIntent,
   createLobbyGameState,
   startRound,
@@ -97,6 +104,7 @@ export interface GameSessionState {
   savedRooms: SavedRoom[];
   activeGame: RoomGameType;
   roomSavedGames: RoomGameType[];
+  ramiState: RamiGameState | null;
   incomingPing: { ping: RoomWakePing; room: SavedRoom } | null;
 }
 
@@ -155,6 +163,8 @@ export function useGameSession() {
   const [savedRooms, setSavedRooms] = useState<SavedRoom[]>(() => loadSavedRooms());
   const [activeGame, setActiveGame] = useState<RoomGameType>('skyjo');
   const [roomSavedGames, setRoomSavedGames] = useState<RoomGameType[]>([]);
+  const [ramiState, setRamiState] = useState<RamiGameState | null>(null);
+  const ramiCanonicalRef = useRef<RamiGameState | null>(null);
   const [incomingPing, setIncomingPing] = useState<{
     ping: RoomWakePing;
     room: SavedRoom;
@@ -271,6 +281,29 @@ export function useGameSession() {
     [persistIfActive],
   );
 
+  const broadcastRamiState = useCallback((nextState: RamiGameState) => {
+    ramiCanonicalRef.current = nextState;
+    setRamiState(sanitizeRamiStateForPlayer(nextState, selfIdRef.current));
+    const code = roomCredsRef.current.code;
+    if (code) {
+      if (nextState.phase === 'GAME_END') {
+        setRoomSavedGames(clearRoomGameSnapshot(code, 'rami'));
+      } else {
+        setRoomSavedGames(
+          saveRoomGameSnapshot(code, 'rami', nextState, nextState.roundNumber),
+        );
+      }
+    }
+    const handle = p2pRef.current;
+    if (!handle) return;
+    for (const peer of admissionRef.current.listApproved()) {
+      handle.sendToPeer(peer.peerId, {
+        type: 'RAMI_STATE_SYNC',
+        state: sanitizeRamiStateForPlayer(nextState, peer.playerId),
+      });
+    }
+  }, []);
+
   const stopLocalAudio = useCallback(() => {
     const stream = localAudioStreamRef.current;
     if (stream) {
@@ -337,6 +370,8 @@ export function useGameSession() {
     setActiveReaction(null);
     setActiveGame('skyjo');
     setRoomSavedGames([]);
+    setRamiState(null);
+    ramiCanonicalRef.current = null;
   }, [stopLocalAudio]);
 
   useEffect(() => {
@@ -387,6 +422,11 @@ export function useGameSession() {
       const hostId = `host-${clientIdRef.current.slice(0, 10)}`;
 
       selfNameRef.current = hostName;
+      try {
+        window.localStorage.setItem('skyjojo-hub-name', hostName);
+      } catch {
+        // Ignore storage errors
+      }
       selfIdRef.current = hostId;
       roomCredsRef.current = { code, pass, name: label };
       setSavedRooms(
@@ -508,6 +548,31 @@ export function useGameSession() {
             return;
           }
 
+          if (msg.type === 'RAMI_INTENT') {
+            const playerId = admission.getAuthorizedPlayerId(peerId);
+            if (!playerId || !ramiCanonicalRef.current) {
+              p2pRef.current?.sendToPeer(peerId, {
+                type: 'ERROR_NOTICE',
+                message: 'Not authorized for Rami in this room.',
+              });
+              return;
+            }
+            const result = applyRamiIntent(
+              ramiCanonicalRef.current,
+              playerId,
+              msg.intent as RamiIntent,
+            );
+            if (!result.ok) {
+              p2pRef.current?.sendToPeer(peerId, {
+                type: 'ERROR_NOTICE',
+                message: result.error,
+              });
+              return;
+            }
+            broadcastRamiState(result.state);
+            return;
+          }
+
           if (msg.type === 'CHAT_SEND') {
             const playerId = admission.getAuthorizedPlayerId(peerId);
             if (!playerId || !canonicalRef.current) return;
@@ -626,6 +691,11 @@ export function useGameSession() {
       const normalizedPass = pass.trim();
       const cleanInitialName = initialRoomName?.trim() || '';
       selfNameRef.current = guestName;
+      try {
+        window.localStorage.setItem('skyjojo-hub-name', guestName);
+      } catch {
+        // Ignore storage errors
+      }
       roomCredsRef.current = { code: normalizedCode, pass: normalizedPass, name: cleanInitialName };
       setRoomCode(normalizedCode);
       setPassphrase(normalizedPass);
@@ -760,6 +830,9 @@ export function useGameSession() {
             case 'GAME_SWITCH_BROADCAST':
               setActiveGame(msg.gameType);
               setRoomActiveGame(normalizedCode, msg.gameType);
+              break;
+            case 'RAMI_STATE_SYNC':
+              setRamiState(msg.state);
               break;
             case 'ERROR_NOTICE':
               showToast(msg.message);
@@ -1488,9 +1561,52 @@ export function useGameSession() {
             gameType: nextGame,
           });
         }
+        if (nextGame === 'rami') {
+          const roomPlayers = canonicalRef.current?.players ?? [];
+          let nextRami = code
+            ? loadRoomGameSnapshot<RamiGameState>(code, 'rami')
+            : null;
+          if (!nextRami || nextRami.players.length !== roomPlayers.length) {
+            const seeds =
+              roomPlayers.length >= 2
+                ? roomPlayers.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    isBot: Boolean(p.isBot),
+                  }))
+                : [
+                    { id: selfIdRef.current || 'host', name: selfNameRef.current || 'Host', isBot: false },
+                    { id: 'rm-bot-1', name: 'Nova Bot', isBot: true },
+                    { id: 'rm-bot-2', name: 'Atlas Bot', isBot: true },
+                  ];
+            nextRami = createRamiGame(seeds, DEFAULT_RAMI_CONFIG);
+          }
+          broadcastRamiState(nextRami);
+        }
       }
     },
-    [broadcastHostState, mode],
+    [broadcastHostState, broadcastRamiState, mode],
+  );
+
+  const sendRamiIntent = useCallback(
+    (intent: RamiIntent) => {
+      if (mode === 'online-guest') {
+        p2pRef.current?.sendToHost({ type: 'RAMI_INTENT', intent });
+        return;
+      }
+      if (!ramiCanonicalRef.current) return;
+      const res = applyRamiIntent(
+        ramiCanonicalRef.current,
+        selfIdRef.current,
+        intent,
+      );
+      if (!res.ok) {
+        showToast(res.error);
+        return;
+      }
+      broadcastRamiState(res.state);
+    },
+    [broadcastRamiState, mode, showToast],
   );
 
   const refreshRoomSavedGames = useCallback(() => {
@@ -1585,6 +1701,7 @@ export function useGameSession() {
       savedRooms,
       activeGame,
       roomSavedGames,
+      ramiState,
       incomingPing,
     } satisfies GameSessionState,
     initialInvite,
@@ -1604,6 +1721,7 @@ export function useGameSession() {
       dismissIncomingPing,
       switchRoomGame,
       refreshRoomSavedGames,
+      sendRamiIntent,
       approvePendingPeer,
       rejectPendingPeer,
       kickPlayer,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RamiGameState } from '../engine/rami/types';
 import { DisplayNameSchema, PlayerIntentSchema, RoomNameSchema } from '../engine/schemas';
 import type { PlayerViewState } from '../engine/types';
 import { RoomGameTypeSchema, type RoomGameType } from '../storage/savedRoomGames';
@@ -42,6 +43,28 @@ export interface ReactionBroadcast {
   reactionId: ReactionId;
 }
 
+export const RamiIntentSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('DRAW_DECK') }),
+  z.object({ type: z.literal('DRAW_DISCARD') }),
+  z.object({ type: z.literal('STAGE_MELD'), cardIds: z.array(z.string().min(1).max(64)).min(3).max(15) }),
+  z.object({ type: z.literal('UNSTAGE_MELD'), meldId: z.string().min(1).max(64) }),
+  z.object({ type: z.literal('CANCEL_STAGED') }),
+  z.object({ type: z.literal('CONFIRM_OPENING') }),
+  z.object({
+    type: z.literal('EXTEND_MELD'),
+    meldId: z.string().min(1).max(64),
+    cardId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('SWAP_JOKER'),
+    meldId: z.string().min(1).max(64),
+    cardId: z.string().min(1).max(64),
+  }),
+  z.object({ type: z.literal('DISCARD'), cardId: z.string().min(1).max(64) }),
+  z.object({ type: z.literal('START_NEXT_ROUND') }),
+  z.object({ type: z.literal('REMATCH') }),
+]);
+
 export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('JOIN_REQUEST'),
@@ -51,6 +74,10 @@ export const ClientToHostMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('PLAYER_INTENT'),
     intent: PlayerIntentSchema,
+  }),
+  z.object({
+    type: z.literal('RAMI_INTENT'),
+    intent: RamiIntentSchema,
   }),
   z.object({
     type: z.literal('CHAT_SEND'),
@@ -83,6 +110,7 @@ export type HostToClientMessage =
   | { type: 'REACTION_BROADCAST'; reaction: ReactionBroadcast }
   | { type: 'ROOM_NAME_BROADCAST'; roomName: string }
   | { type: 'GAME_SWITCH_BROADCAST'; gameType: RoomGameType }
+  | { type: 'RAMI_STATE_SYNC'; state: RamiGameState }
   | { type: 'ERROR_NOTICE'; message: string };
 
 const ChatMessageSchema = z.object({
@@ -144,6 +172,10 @@ export const HostToClientMessageSchema = z.discriminatedUnion('type', [
     gameType: RoomGameTypeSchema,
   }),
   z.object({
+    type: z.literal('RAMI_STATE_SYNC'),
+    state: z.record(z.unknown()),
+  }),
+  z.object({
     type: z.literal('ERROR_NOTICE'),
     message: z.string().max(240),
   }),
@@ -164,6 +196,16 @@ export function parseHostMessage(raw: unknown): HostToClientMessage | null {
         typeof v.phase !== 'string' ||
         typeof v.viewerId !== 'string' ||
         !Array.isArray(v.players)
+      ) {
+        return null;
+      }
+    }
+    if (result.data.type === 'RAMI_STATE_SYNC') {
+      const s = result.data.state;
+      if (
+        typeof s.phase !== 'string' ||
+        typeof s.currentPlayerIndex !== 'number' ||
+        !Array.isArray(s.players)
       ) {
         return null;
       }

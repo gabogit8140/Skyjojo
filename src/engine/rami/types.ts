@@ -72,6 +72,7 @@ export type RamiIntent =
   | { type: 'DRAW_DECK' }
   | { type: 'DRAW_DISCARD' }
   | { type: 'STAGE_MELD'; cardIds: string[] }
+  | { type: 'UNSTAGE_MELD'; meldId: string }
   | { type: 'CANCEL_STAGED' }
   | { type: 'CONFIRM_OPENING' }
   | { type: 'EXTEND_MELD'; meldId: string; cardId: string }
