@@ -54,6 +54,7 @@ interface RamiTableProps {
   selfPlayerId?: string;
   onSendIntent?: (intent: RamiIntent) => void;
   onSwitchGame?: (gameType: RoomGameType) => void;
+  onResetGame?: () => void;
   onExit: () => void;
 }
 
@@ -92,6 +93,7 @@ export function RamiTable({
   selfPlayerId,
   onSendIntent,
   onSwitchGame,
+  onResetGame,
   onExit,
 }: RamiTableProps) {
   const { lang } = useI18n();
@@ -335,10 +337,34 @@ export function RamiTable({
           <LanguageToggle />
           <button
             type="button"
+            onClick={() => {
+              if (roomCode) clearRoomGameSnapshot(roomCode, 'rami');
+              if (onResetGame) {
+                onResetGame();
+              } else {
+                setLocalState(
+                  createRamiGame(
+                    state.players.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
+                    state.config,
+                  ),
+                );
+              }
+              setSelectedIds([]);
+            }}
+            data-testid="btn-stop-rami"
+            aria-label={lang === 'fr' ? 'Arrêter / Nouvelle partie' : 'Stop / New Game'}
+            title={lang === 'fr' ? 'Arrêter la partie en cours' : 'Stop current game'}
+            className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400/60 flex items-center justify-center text-amber-300"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={onExit}
             data-testid="btn-exit-rami"
             aria-label={lang === 'fr' ? 'Quitter Rami' : 'Exit Rami'}
-            className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-slate-300"
+            title={lang === 'fr' ? 'Quitter la partie' : 'Leave game'}
+            className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-rose-300"
           >
             <LogOut className="w-4 h-4" />
           </button>

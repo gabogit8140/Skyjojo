@@ -43,6 +43,7 @@ interface Flip7TableProps {
   isHost?: boolean;
   savedGames?: RoomGameType[];
   onSwitchGame?: (gameType: RoomGameType) => void;
+  onResetGame?: () => void;
   onExit: () => void;
 }
 
@@ -114,6 +115,7 @@ export function Flip7Table({
   isHost = true,
   savedGames = [],
   onSwitchGame,
+  onResetGame,
   onExit,
 }: Flip7TableProps) {
   const { lang } = useI18n();
@@ -238,10 +240,37 @@ export function Flip7Table({
           <LanguageToggle />
           <button
             type="button"
+            onClick={() => {
+              if (roomCode) clearRoomGameSnapshot(roomCode, 'flip7');
+              if (onResetGame) {
+                onResetGame();
+              }
+              setState(
+                createFlip7Game(
+                  state.players.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    isHost: p.isHost,
+                    isBot: p.isBot,
+                  })),
+                  state.targetScore,
+                  state.magicEnabled,
+                ),
+              );
+            }}
+            data-testid="btn-stop-flip7"
+            aria-label={lang === 'fr' ? 'Arrêter / Nouvelle partie' : 'Stop / New Game'}
+            title={lang === 'fr' ? 'Arrêter la partie en cours' : 'Stop current game'}
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400/60 flex items-center justify-center text-amber-300"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={onExit}
             aria-label={lang === 'fr' ? 'Quitter Flip 7' : 'Exit Flip 7'}
             data-testid="btn-exit-flip7"
-            className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-slate-300"
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-400/60 flex items-center justify-center text-rose-300"
           >
             <LogOut className="w-4 h-4" />
           </button>

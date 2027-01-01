@@ -219,7 +219,8 @@ function SkyjojoShell() {
           isHost={state.isHost}
           savedGames={state.roomSavedGames}
           onSwitchGame={actions.switchRoomGame}
-          onExit={() => actions.switchRoomGame('skyjo')}
+          onResetGame={() => actions.resetRoomGame('flip7')}
+          onExit={() => actions.disconnect()}
         />
       );
     }
@@ -238,7 +239,8 @@ function SkyjojoShell() {
           selfPlayerId={state.selfPlayerId}
           onSendIntent={actions.sendRamiIntent}
           onSwitchGame={actions.switchRoomGame}
-          onExit={() => actions.switchRoomGame('skyjo')}
+          onResetGame={() => actions.resetRoomGame('rami')}
+          onExit={() => actions.disconnect()}
         />
       );
     }

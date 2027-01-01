@@ -1616,6 +1616,54 @@ export function useGameSession() {
     }
   }, []);
 
+  const resetRoomGame = useCallback(
+    (gameType: RoomGameType) => {
+      const code = roomCredsRef.current.code;
+      if (code) {
+        setRoomSavedGames(clearRoomGameSnapshot(code, gameType));
+      }
+      if (gameType === 'skyjo') {
+        clearSavedMatch();
+        setSavedMatch(null);
+        if (mode === 'online-host' && canonicalRef.current) {
+          const lobby = createLobbyGameState(
+            canonicalRef.current.players.map((p) => ({
+              id: p.id,
+              name: p.name,
+              isHost: p.isHost,
+              isBot: Boolean(p.isBot),
+            })),
+            canonicalRef.current.rules,
+          );
+          broadcastHostState(lobby);
+        }
+        return;
+      }
+      if (gameType === 'rami') {
+        ramiCanonicalRef.current = null;
+        setRamiState(null);
+        if (mode === 'online-host') {
+          const roomPlayers = canonicalRef.current?.players ?? [];
+          const seeds =
+            roomPlayers.length >= 2
+              ? roomPlayers.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  isBot: Boolean(p.isBot),
+                }))
+              : [
+                  { id: selfIdRef.current || 'host', name: selfNameRef.current || 'Host', isBot: false },
+                  { id: 'rm-bot-1', name: 'Nova Bot', isBot: true },
+                  { id: 'rm-bot-2', name: 'Atlas Bot', isBot: true },
+                ];
+          const fresh = createRamiGame(seeds, DEFAULT_RAMI_CONFIG);
+          broadcastRamiState(fresh);
+        }
+      }
+    },
+    [broadcastHostState, broadcastRamiState, mode],
+  );
+
   // Listen for live encrypted Play-Again pings from Saved Rooms while on Home screen
   useEffect(() => {
     if (mode !== 'idle' || savedRooms.length === 0) return;
@@ -1721,6 +1769,7 @@ export function useGameSession() {
       dismissIncomingPing,
       switchRoomGame,
       refreshRoomSavedGames,
+      resetRoomGame,
       sendRamiIntent,
       approvePendingPeer,
       rejectPendingPeer,
